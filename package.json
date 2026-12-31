@@ -1,0 +1,1 @@
+{"description":"Khan ki apni Noor AI call website","engines":{"node":">=18"},"main":"server.js","name":"noor-website","scripts":{"start":"node server.js"},"version":"1.0.0"}
