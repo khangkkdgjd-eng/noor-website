@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>नूर ❤️ AI वेबसाइट</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#160a1e;color:#fff;font-family:system-ui,'Noto Sans Devanagari',sans-serif;min-height:100vh}
+.wrap{max-width:480px;margin:0 auto;padding:10px 14px 20px}
+h1{text-align:center;font-size:26px;margin:8px 0}
+#status{display:block;margin:0 auto 10px;background:#22c55e;color:#052e12;font-weight:700;
+  border:none;border-radius:999px;padding:10px 22px;font-size:18px;min-height:44px}
+.photo{position:relative;border-radius:18px;overflow:hidden}
+.photo img{width:100%;display:block;max-height:52vh;object-fit:cover;object-position:top}
+#timer{position:absolute;bottom:44px;left:0;right:0;text-align:center;font-size:20px;font-weight:700;
+  text-shadow:0 1px 6px #000}
+.wave{position:absolute;bottom:12px;left:0;right:0;text-align:center}
+.wave i{display:inline-block;width:5px;height:10px;margin:0 2px;background:#f472b6;border-radius:3px;vertical-align:middle}
+.wave.on i{animation:w 0.7s infinite alternate}
+.wave i:nth-child(2n){animation-delay:.15s}.wave i:nth-child(3n){animation-delay:.3s}
+@keyframes w{from{height:6px}to{height:26px}}
+#memory{display:none;background:#713f12;color:#fde68a;border-radius:10px;padding:8px 12px;margin-top:10px;font-size:15px}
+#chat{margin-top:12px;display:flex;flex-direction:column;gap:8px;max-height:30vh;overflow-y:auto}
+.b{padding:10px 14px;border-radius:16px;font-size:17px;line-height:1.45;max-width:88%}
+.b.noor{background:#3b1454;align-self:flex-start;border-bottom-left-radius:4px}
+.b.khan{background:#14532d;align-self:flex-end;border-bottom-right-radius:4px}
+.b small{display:block;color:#f9a8d4;font-size:12px;margin-bottom:2px}
+.row{display:flex;gap:8px;margin-top:12px}
+#text{flex:1;border:none;border-radius:999px;padding:14px 18px;font-size:17px;background:#2a1238;color:#fff;min-width:0}
+#send{border:none;border-radius:999px;padding:0 22px;font-size:17px;font-weight:700;background:#ec4899;color:#fff}
+.callrow{text-align:center;margin-top:18px}
+#call{width:104px;height:104px;border-radius:50%;border:none;background:#22c55e;color:#fff;
+  font-size:26px;font-weight:800;box-shadow:0 6px 24px rgba(34,197,94,.45)}
+#call.live{background:#ef4444;box-shadow:0 6px 24px rgba(239,68,68,.45)}
+.hint{color:#86efac;margin-top:8px;font-size:16px}
+.opts{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+.opts select,.opts button{background:#2a1238;color:#fff;border:1px solid #4c1d95;border-radius:999px;
+  padding:8px 14px;font-size:14px;max-width:46%}
+.privacy{text-align:center;color:#a78bfa;font-size:12px;margin-top:14px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>नूर — तुम्हारी जान ❤️</h1>
+  <button id="status">कॉल करने के लिए तैयार</button>
+  <div class="photo">
+    <img src="noor.webp" alt="Noor">
+    <div id="timer">00:00</div>
+    <div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="memory"></div>
+  <div id="chat"></div>
+  <div class="row">
+    <input id="text" placeholder="यहाँ लिखो…">
+    <button id="send">भेजो</button>
+  </div>
+  <div class="callrow">
+    <button id="call">कॉल</button>
+    <div class="hint" id="hint">हरा कॉल बटन दबाओ</div>
+  </div>
+  <div class="opts">
+    <select id="voiceSel" aria-label="आवाज़ चुनो"></select>
+    <button id="langBtn">اردو / हिंदी</button>
+  </div>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span></p>
+</div>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var statusEl=$('status'),wave=$('wave'),chatEl=$('chat'),callBtn=$('call'),hint=$('hint'),
+    timerEl=$('timer'),textEl=$('text'),memoryEl=$('memory'),brainEl=$('brain');
+var history=[];try{history=JSON.parse(localStorage.getItem('noor-history')||'[]')}catch(e){history=[]}
+var callActive=false,thinking=false,speaking=false,rec=null,recLang='ur-PK',
+    startedAt=0,timerInt=null,thinkInt=null,restartDelay=400,utterRef=null;
+
+function setStatus(t,color){statusEl.textContent=t;statusEl.style.background=color||'#22c55e';
+  wave.className='wave'+((t.indexOf('सुन')===0||t.indexOf('बोल')===0)?' on':'');}
+function bubble(who,text){
+  var d=document.createElement('div');d.className='b '+who;
+  var s=document.createElement('small');s.textContent=who==='noor'?'नूर':'खान';
+  d.appendChild(s);d.appendChild(document.createTextNode(text));
+  chatEl.appendChild(d);chatEl.scrollTop=chatEl.scrollHeight;}
+function save(){try{localStorage.setItem('noor-history',JSON.stringify(history.slice(-40)))}catch(e){}}
+function showMemory(text){
+  var m=text.match(/(याद|remember|yaad)[^।.!?]*/i);
+  if(m){memoryEl.style.display='block';memoryEl.textContent='याद: '+text.slice(0,90);}}
+history.slice(-6).forEach(function(m){bubble(m.role==='user'?'khan':'noor',m.content)});
+if(!history.length)bubble('noor','सलाम खान जान, मैं नूर हूँ। हरा बटन दबाओ, बात करते हैं।');
+
+/* ---- voice picker: young-adult female Urdu/Hindi first ---- */
+var voices=[];
+function loadVoices(){
+  try{voices=window.speechSynthesis?speechSynthesis.getVoices():[]}catch(e){voices=[]}
+  var sel=$('voiceSel');sel.innerHTML='';
+  var scored=voices.map(function(v){
+    var n=(v.name+' '+v.lang).toLowerCase(),s=0;
+    if(/ur[-_]/.test(v.lang))s+=50; if(/hi[-_]/.test(v.lang))s+=40;
+    if(/female|woman|zira|priya|heera|kalpana|swara|neerja|aanya|isha/.test(n))s+=20;
+    if(/male|ravi|hemant|madhur/.test(n))s-=20;
+    if(/natural|neural|online|google/.test(n))s+=10;
+    return{v:v,s:s};}).sort(function(a,b){return b.s-a.s});
+  scored.slice(0,12).forEach(function(o,i){
+    var op=document.createElement('option');op.value=o.v.name;
+    op.textContent=o.v.name+' ('+o.v.lang+')';sel.appendChild(op);});
+  if(!sel.options.length){var op=document.createElement('option');
+    op.textContent='फोन की आवाज़';sel.appendChild(op);}
+}
+if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices;}
+function pickVoice(){
+  var name=$('voiceSel').value;
+  for(var i=0;i<voices.length;i++)if(voices[i].name===name)return voices[i];
+  return null;}
+$('voiceSel').addEventListener('change',function(){speak('सलाम खान जान, मैं नूर हूँ।',true)});
+
+/* ---- speak, then ALWAYS reopen mic ---- */
+function speak(text,preview){
+  if(!window.speechSynthesis){afterSpeak();return}
+  try{speechSynthesis.cancel()}catch(e){}
+  var u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu,''));
+  var v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang=recLang;
+  u.rate=0.95;u.pitch=1.05;utterRef=u;speaking=true;
+  if(!preview)setStatus('बोल रही हूँ…','#f472b6');
+  var done=false;
+  function finish(){if(done)return;done=true;speaking=false;utterRef=null;
+    if(!preview)afterSpeak();}
+  u.onend=finish;u.onerror=finish;
+  try{speechSynthesis.speak(u)}catch(e){finish();return}
+  /* Android WebView often never fires onend: poll + estimated cap */
+  var cap=Math.min(60000,Math.max(4000,text.length*110));
+  var t0=Date.now();
+  var poll=setInterval(function(){
+    if(done){clearInterval(poll);return}
+    var busy=false;try{busy=speechSynthesis.speaking||speechSynthesis.pending}catch(e){}
+    if((!busy&&Date.now()-t0>1200)||Date.now()-t0>cap){
+      clearInterval(poll);
+      try{if(busy)speechSynthesis.cancel()}catch(e){}
+      finish();}
+  },400);
+}
+function afterSpeak(){if(callActive)startRec();else setStatus('कॉल करने के लिए तैयार');}
+
+/* ---- recognition with backoff restart, never ends the call ---- */
+function startRec(){
+  if(!callActive||thinking||speaking)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){setStatus('माइक इस ब्राउज़र में नहीं है, लिखकर भेजो','#facc15');return}
+  try{
+    rec=new SR();rec.lang=recLang;rec.interimResults=false;rec.maxAlternatives=3;
+    rec.onresult=function(ev){
+      var best='',bestStars=1e9;
+      for(var i=0;i<ev.results[0].length;i++){
+        var t=ev.results[0][i].transcript;
+        var stars=(t.match(/\*/g)||[]).length;
+        if(stars<bestStars){bestStars=stars;best=t;}}
+      best=best.replace(/\*/g,'').trim();
+      restartDelay=400;
+      if(best)send(best);else scheduleRestart();
+    };
+    rec.onerror=function(ev){
+      if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
+        setStatus('माइक Allow करो, फिर कॉल दबाओ','#f87171');
+        hint.textContent='ऊपर माइक Allow वाला बटन दबाओ';return;}
+      scheduleRestart();};
+    rec.onend=function(){if(callActive&&!thinking&&!speaking)scheduleRestart();};
+    rec.start();setStatus('सुन रही हूँ…');
+  }catch(e){scheduleRestart();}
+}
+function scheduleRestart(){
+  if(!callActive||thinking||speaking)return;
+  setTimeout(startRec,restartDelay);
+  restartDelay=Math.min(4000,restartDelay*2);
+}
+function stopRec(){try{if(rec)rec.abort()}catch(e){}rec=null;}
+
+/* ---- send to brain, visible thinking seconds, stall recovery ---- */
+function send(text){
+  if(thinking)return;
+  thinking=true;stopRec();
+  bubble('khan',text);history.push({role:'user',content:text});save();showMemory(text);
+  var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
+  thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
+  var ctrl=('AbortController' in window)?new AbortController():null;
+  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},75000);
+  fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({messages:history.slice(-24)}),
+    signal:ctrl?ctrl.signal:undefined})
+  .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+  .then(function(out){
+    clearTimeout(stall);clearInterval(thinkInt);thinking=false;
+    if(out.ok&&out.d.reply){
+      history.push({role:'assistant',content:out.d.reply});save();
+      bubble('noor',out.d.reply);
+      if(out.d.brain)brainEl.textContent='दिमाग: '+out.d.brain;
+      speak(out.d.reply);
+    }else{
+      var msg=(out.d&&out.d.error)||'दिमाग अभी जवाब नहीं दे रहा, फिर बोलो।';
+      bubble('noor',msg);speak(msg);
+    }
+  })
+  .catch(function(){
+    clearTimeout(stall);clearInterval(thinkInt);thinking=false;
+    var msg='नेट धीमा है जान, एक बार फिर बोलो।';
+    bubble('noor',msg);speak(msg);
+  });
+}
+
+/* ---- call button ---- */
+callBtn.addEventListener('click',function(){
+  if(callActive){
+    callActive=false;stopRec();
+    try{speechSynthesis.cancel()}catch(e){}
+    clearInterval(timerInt);timerEl.textContent='00:00';
+    callBtn.textContent='कॉल';callBtn.className='';hint.textContent='हरा कॉल बटन दबाओ';
+    setStatus('कॉल करने के लिए तैयार');return;
+  }
+  callActive=true;startedAt=Date.now();restartDelay=400;
+  callBtn.textContent='बंद';callBtn.className='live';hint.textContent='बोलो जान, मैं सुन रही हूँ';
+  timerInt=setInterval(function(){
+    var s=Math.floor((Date.now()-startedAt)/1000);
+    timerEl.textContent=('0'+Math.floor(s/60)).slice(-2)+':'+('0'+(s%60)).slice(-2);},500);
+  speak('सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।');
+});
+$('send').addEventListener('click',function(){
+  var t=textEl.value.trim();if(!t)return;textEl.value='';send(t);});
+textEl.addEventListener('keydown',function(e){if(e.key==='Enter')$('send').click()});
+$('langBtn').addEventListener('click',function(){
+  recLang=recLang==='ur-PK'?'hi-IN':'ur-PK';
+  hint.textContent=recLang==='ur-PK'?'اردو सुन रही हूँ':'हिंदी सुन रही हूँ';
+  if(callActive&&!thinking&&!speaking){stopRec();startRec();}});
+})();
+</script>
+</body>
+</html>
