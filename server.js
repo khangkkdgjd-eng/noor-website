@@ -75,8 +75,34 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.webp': 'image/webp', '.png
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 1 }));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 2, voice: 'server-tts' }));
+  }
+  if (url.pathname === '/api/tts' && req.method === 'GET') {
+    // Server voice: phone speechSynthesis is silent on many Android phones
+    // when no Urdu/Hindi voice is installed. Return real mp3 audio instead.
+    const q = (url.searchParams.get('q') || '').slice(0, 190).trim();
+    const tl = url.searchParams.get('tl') === 'ur' ? 'ur' : 'hi';
+    if (!q) { res.writeHead(400); return res.end('q missing'); }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    fetch('https://translate.google.com/translate_tts?ie=UTF-8&tl=' + tl +
+      '&client=tw-ob&q=' + encodeURIComponent(q),
+      { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13)' }, signal: ctrl.signal })
+      .then(async r => {
+        clearTimeout(timer);
+        if (!r.ok) throw new Error('tts HTTP ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 500) throw new Error('tts empty');
+        res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+        res.end(buf);
+      })
+      .catch(e => {
+        clearTimeout(timer);
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'आवाज़ अभी नहीं बन रही', detail: String(e && e.message || e).slice(0, 200) }));
+      });
+    return;
   }
   if (url.pathname === '/api/chat' && req.method === 'POST') {
     let body = '';
