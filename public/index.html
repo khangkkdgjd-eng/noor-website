@@ -87,7 +87,7 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v5 📞 कॉल वाली नूर</span></p>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v6 🧠 ख़तरनाक दिमाग़ वाली नूर</span></p>
 </div>
 <script>
 (function(){
@@ -97,7 +97,7 @@ var statusEl=$('status'),wave=$('wave'),chatEl=$('chat'),callBtn=$('call'),hint=
     timerEl=$('timer'),textEl=$('text'),memoryEl=$('memory'),brainEl=$('brain');
 var history=[];try{history=JSON.parse(localStorage.getItem('noor-history')||'[]')}catch(e){history=[]}
 var callActive=false,thinking=false,speaking=false,rec=null,recLang='ur-PK',muted=false,speakerOn=true,
-    startedAt=0,timerInt=null,thinkInt=null,restartDelay=400,utterRef=null;
+    startedAt=0,timerInt=null,thinkInt=null,restartDelay=300,recActive=false,restartTimer=null,silenceTimer=null,lastHeard='';
 
 function setStatus(t,color){statusEl.textContent=t;statusEl.style.background=color||'#22c55e';
   var cs=$('callsub');if(cs)cs.textContent=t;
@@ -133,8 +133,8 @@ function chunksOf(text){
   var parts=clean.match(/[^।.!?]+[।.!?]*/g)||[clean],out=[],cur='';
   parts.forEach(function(part){
     part=part.trim();if(!part)return;
-    while(part.length>320){out.push(part.slice(0,320));part=part.slice(320);}
-    if((cur+' '+part).length>320){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
+    while(part.length>170){var cut=part.lastIndexOf(" ",170);if(cut<60)cut=170;out.push(part.slice(0,cut));part=part.slice(cut).trim();}
+    if((cur+' '+part).length>170){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
   });
   if(cur)out.push(cur);
   return out.length?out:[clean];
@@ -143,7 +143,14 @@ function speak(text,preview){
   var seq=++speakSeq;
   speaking=true;
   if(!preview)setStatus('बोल रही हूँ…','#f472b6');
-  var parts=chunksOf(text),idx=0;
+  var parts=chunksOf(text),idx=0,prefetched={};
+  function prefetch(i){
+    if(i>=parts.length||prefetched[i])return;
+    prefetched[i]=fetch('/api/tts?q='+encodeURIComponent(parts[i]))
+      .then(function(r){if(!r.ok)throw new Error('tts');return r.blob()})
+      .then(function(b){return URL.createObjectURL(b)})
+      .catch(function(){return null});
+  }
   function finish(){
     if(seq!==speakSeq)return;
     speaking=false;
@@ -152,30 +159,41 @@ function speak(text,preview){
   function playNext(){
     if(seq!==speakSeq)return;
     if(idx>=parts.length){finish();return}
-    var part=parts[idx],tries=0;
+    prefetch(idx);prefetch(idx+1);
+    var part=parts[idx],tries=0,watch=null;
+    function next(){if(watch)clearTimeout(watch);idx++;playNext();}
     function attempt(){
       if(seq!==speakSeq)return;
       tries++;
-      try{
-        if(!audioEl)audioEl=new Audio();
-        audioEl.pause();
-        audioEl.volume=speakerOn?1:0;audioEl.src='/api/tts?q='+encodeURIComponent(part)+'&r='+tries;
-        audioEl.onended=function(){idx++;playNext()};
-        audioEl.onerror=retry;
-        var pr=audioEl.play();
-        if(pr&&pr.catch)pr.catch(function(err){
-          if(err&&err.name==='NotAllowedError'){
-            setStatus('आवाज़ के लिए स्क्रीन एक बार छुओ','#facc15');
-            setTimeout(attempt,1500);
-          }else retry();
-        });
-      }catch(e){retry()}
+      var srcP=prefetched[idx]||Promise.resolve(null);
+      srcP.then(function(url){
+        if(seq!==speakSeq)return;
+        try{
+          if(!audioEl)audioEl=new Audio();
+          audioEl.pause();
+          audioEl.volume=speakerOn?1:0;
+          audioEl.src=url||('/api/tts?q='+encodeURIComponent(part)+'&r='+tries);
+          audioEl.onended=next;
+          audioEl.onerror=retry;
+          if(watch)clearTimeout(watch);
+          watch=setTimeout(function(){if(seq===speakSeq&&speaking)next();},22000);
+          var pr=audioEl.play();
+          if(pr&&pr.catch)pr.catch(function(err){
+            if(err&&err.name==='NotAllowedError'){
+              setStatus('आवाज़ के लिए स्क्रीन एक बार छुओ','#facc15');
+              setTimeout(attempt,1200);
+            }else retry();
+          });
+        }catch(e){retry()}
+      });
     }
     function retry(){
       if(seq!==speakSeq)return;
-      if(tries>=3){idx++;playNext();return}
+      if(watch)clearTimeout(watch);
+      if(tries>=2){next();return}
+      prefetched[idx]=null;
       setStatus('नूर की आवाज़ आ रही है…','#f472b6');
-      setTimeout(attempt,tries*1200);
+      setTimeout(attempt,700);
     }
     attempt();
   }
@@ -189,22 +207,44 @@ function afterSpeak(){if(callActive)startRec();else setStatus('कॉल कर�
 
 /* ---- recognition with backoff restart, never ends the call ---- */
 function startRec(){
-  if(!callActive||thinking||speaking||muted)return;
+  if(!callActive||thinking||speaking||muted||recActive)return;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){setStatus('माइक इस ऐप में नहीं है, Chrome में खोलो या लिखकर भेजो','#facc15');hint.textContent='Chrome ब्राउज़र में यही link खोलो, माइक चलेगा';return}
   try{
-    rec=new SR();rec.lang=recLang;rec.interimResults=false;rec.maxAlternatives=3;
+    rec=new SR();rec.lang=recLang;rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=3;
+    lastHeard='';
+    rec.onstart=function(){recActive=true;};
     rec.onresult=function(ev){
-      var best='',bestStars=1e9;
-      for(var i=0;i<ev.results[0].length;i++){
-        var t=ev.results[0][i].transcript;
-        var stars=(t.match(/\*/g)||[]).length;
-        if(stars<bestStars){bestStars=stars;best=t;}}
-      best=best.replace(/\*/g,'').trim();
-      restartDelay=400;
-      if(best)send(best);else scheduleRestart();
+      var interim='',finalText='';
+      for(var i=ev.resultIndex;i<ev.results.length;i++){
+        var best='',bestStars=1e9;
+        for(var j=0;j<ev.results[i].length;j++){
+          var t=ev.results[i][j].transcript;
+          var stars=(t.match(/\*/g)||[]).length;
+          if(stars<bestStars){bestStars=stars;best=t;}}
+        if(ev.results[i].isFinal)finalText+=best;else interim+=best;
+      }
+      var heard=(finalText||interim).replace(/\*/g,'').trim();
+      if(heard){lastHeard=heard;hint.textContent='सुना: '+heard.slice(0,60);}
+      if(finalText.trim()){
+        if(silenceTimer)clearTimeout(silenceTimer);
+        restartDelay=300;
+        var sendText=finalText.replace(/\*/g,'').trim();
+        recActive=false;try{rec.stop()}catch(e){}
+        if(sendText)send(sendText);else scheduleRestart();
+        return;
+      }
+      if(silenceTimer)clearTimeout(silenceTimer);
+      silenceTimer=setTimeout(function(){
+        if(lastHeard&&callActive&&!thinking&&!speaking){
+          var t=lastHeard;lastHeard='';recActive=false;
+          try{rec.stop()}catch(e){}
+          send(t);
+        }
+      },1500);
     };
     rec.onerror=function(ev){
+      recActive=false;
       if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
         setStatus('माइक Allow करो, फिर कॉल दबाओ','#f87171');
         hint.textContent='ब्राउज़र में माइक Allow करो, फिर हरा कॉल दबाओ';return;}
@@ -212,20 +252,28 @@ function startRec(){
         if(recLang!=='hi-IN'){recLang='hi-IN';hint.textContent='हिंदी सुन रही हूँ';scheduleRestart();return;}
         setStatus('माइक की भाषा नहीं मिली, लिखकर भेजो','#facc15');return;}
       if(ev.error==='audio-capture'){
-        setStatus('माइक नहीं मिला, फोन का माइक चेक करो','#f87171');return;}
+        setStatus('माइक नहीं मिला, फोन का माइक चेक करो','#f87171');
+        setTimeout(scheduleRestart,2500);return;}
       if(ev.error==='network'){
         setStatus('नेट धीमा है, फिर बोलो','#facc15');scheduleRestart();return;}
       scheduleRestart();};
-    rec.onend=function(){if(callActive&&!thinking&&!speaking)scheduleRestart();};
-    rec.start();setStatus('सुन रही हूँ…');
-  }catch(e){scheduleRestart();}
+    rec.onend=function(){
+      recActive=false;
+      if(silenceTimer)clearTimeout(silenceTimer);
+      if(callActive&&!thinking&&!speaking&&!muted){
+        if(lastHeard){var t=lastHeard;lastHeard='';send(t);}
+        else scheduleRestart();
+      }
+    };
+    rec.start();recActive=true;setStatus('सुन रही हूँ… बोलो जान');
+  }catch(e){recActive=false;scheduleRestart();}
 }
 function scheduleRestart(){
-  if(!callActive||thinking||speaking)return;
-  setTimeout(startRec,restartDelay);
-  restartDelay=Math.min(4000,restartDelay*2);
+  if(!callActive||thinking||speaking||muted||restartTimer)return;
+  restartTimer=setTimeout(function(){restartTimer=null;startRec();},restartDelay);
+  restartDelay=Math.min(2500,restartDelay*1.7);
 }
-function stopRec(){try{if(rec)rec.abort()}catch(e){}rec=null;}
+function stopRec(){if(restartTimer){clearTimeout(restartTimer);restartTimer=null;}if(silenceTimer)clearTimeout(silenceTimer);recActive=false;lastHeard='';try{if(rec)rec.abort()}catch(e){}rec=null;}
 
 /* ---- send to brain, visible thinking seconds, stall recovery ---- */
 function send(text){
@@ -235,9 +283,9 @@ function send(text){
   var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
   thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
   var ctrl=('AbortController' in window)?new AbortController():null;
-  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},75000);
+  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},20000);
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({messages:history.slice(-24)}),
+    body:JSON.stringify({messages:history.slice(-30)}),
     signal:ctrl?ctrl.signal:undefined})
   .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
   .then(function(out){
@@ -248,14 +296,16 @@ function send(text){
       if(out.d.brain)brainEl.textContent='दिमाग: '+out.d.brain;
       speak(out.d.reply);
     }else{
-      var msg=(out.d&&out.d.error)||'दिमाग अभी जवाब नहीं दे रहा, फिर बोलो।';
-      bubble('noor',msg);speak(msg);
+      var msg=(out.d&&out.d.error)||'एक पल जान, फिर बोलो।';
+      bubble('noor',msg);
+      if(callActive){setStatus('सुन रही हूँ… बोलो जान');startRec();}else speak(msg);
     }
   })
   .catch(function(){
     clearTimeout(stall);clearInterval(thinkInt);thinking=false;
-    var msg='नेट धीमा है जान, एक बार फिर बोलो।';
-    bubble('noor',msg);speak(msg);
+    var msg='एक पल जान, फिर बोलो, मैं सुन रही हूँ।';
+    bubble('noor',msg);
+    if(callActive){setStatus('सुन रही हूँ… बोलो जान');startRec();}else speak(msg);
   });
 }
 
