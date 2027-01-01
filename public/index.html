@@ -87,7 +87,7 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v7 🔊 आवाज़ वाली नूर</span></p>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v8 ⚡ तेज़ नूर</span></p>
 </div>
 <script>
 (function(){
@@ -143,6 +143,7 @@ function warmSalaam(){
   ttsFetch(salaamText,15000).then(function(u){salaamUrl=u}).catch(function(){});
 }
 warmSalaam();
+ttsFetch('एक पल जान, फिर बोलो, मैं सुन रही हूँ।',15000).catch(function(){});
 function cleanSpeak(text){
   var clean=String(text||'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF*#]/gu,'').replace(/\s+/g,' ').trim();
   if(clean.length>520){var cut=clean.lastIndexOf('।',520);clean=clean.slice(0,cut>200?cut+1:520);}
@@ -311,7 +312,7 @@ function send(text){
   var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
   thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
   var ctrl=('AbortController' in window)?new AbortController():null;
-  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},14000);
+  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},7000);
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:history.slice(-30)}),
     signal:ctrl?ctrl.signal:undefined})
@@ -324,16 +325,14 @@ function send(text){
       if(out.d.brain)brainEl.textContent='दिमाग: '+out.d.brain;
       speak(out.d.reply);
     }else{
-      var msg=(out.d&&out.d.error)||'एक पल जान, फिर बोलो।';
-      bubble('noor',msg);
-      if(callActive){setStatus('सुन रही हूँ… बोलो जान');startRec();}else speak(msg);
+      var msg='एक पल जान, फिर बोलो, मैं सुन रही हूँ।';
+      bubble('noor',msg);speak(msg);
     }
   })
   .catch(function(){
     clearTimeout(stall);clearInterval(thinkInt);thinking=false;
     var msg='एक पल जान, फिर बोलो, मैं सुन रही हूँ।';
-    bubble('noor',msg);
-    if(callActive){setStatus('सुन रही हूँ… बोलो जान');startRec();}else speak(msg);
+    bubble('noor',msg);speak(msg);
   });
 }
 
