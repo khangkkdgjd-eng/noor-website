@@ -87,7 +87,7 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v6 🧠 ख़तरनाक दिमाग़ वाली नूर</span></p>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v7 🔊 आवाज़ वाली नूर</span></p>
 </div>
 <script>
 (function(){
@@ -115,95 +115,123 @@ function showMemory(text){
 history.slice(-6).forEach(function(m){bubble(m.role==='user'?'khan':'noor',m.content)});
 if(!history.length)bubble('noor','सलाम खान जान, मैं नूर हूँ। हरा बटन दबाओ, बात करते हैं।');
 
-/* ---- speak: sirf SERVER wali ek hi Noor voice. Phone/robot voice
-   kabhi nahi — audio fail ho to wahi hissa dobara try hoga. ---- */
-var audioEl=null,audioUnlocked=false,speakSeq=0;
+/* ---- speak v7: poora jawab EK audio. Chunks band — beech me
+   atakne wala queue hi khatm. Mic bolte hue band (echo nahi),
+   khatm ke 600ms baad khud sunna shuru. ---- */
+var audioEl=null,audioUnlocked=false,speakSeq=0,watchInt=null,salaamUrl=null,salaamText='सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।';
 function unlockAudio(){
   if(audioUnlocked)return;audioUnlocked=true;
   try{
-    audioEl=new Audio();
+    if(!audioEl)audioEl=new Audio();
+    audioEl.preload='auto';
     audioEl.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
     var pr=audioEl.play();if(pr&&pr.catch)pr.catch(function(){});
   }catch(e){}
+  warmSalaam();
 }
 document.addEventListener('pointerdown',unlockAudio);
 document.addEventListener('touchstart',unlockAudio);
-function chunksOf(text){
-  var clean=text.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF*#]/gu,'').replace(/\s+/g,' ').trim();
-  var parts=clean.match(/[^।.!?]+[।.!?]*/g)||[clean],out=[],cur='';
-  parts.forEach(function(part){
-    part=part.trim();if(!part)return;
-    while(part.length>170){var cut=part.lastIndexOf(" ",170);if(cut<60)cut=170;out.push(part.slice(0,cut));part=part.slice(cut).trim();}
-    if((cur+' '+part).length>170){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
-  });
-  if(cur)out.push(cur);
-  return out.length?out:[clean];
+function ttsFetch(text,ms){
+  var ctrl=('AbortController' in window)?new AbortController():null;
+  var t=setTimeout(function(){if(ctrl)ctrl.abort()},ms||12000);
+  return fetch('/api/tts?q='+encodeURIComponent(text),{signal:ctrl?ctrl.signal:undefined})
+    .then(function(r){clearTimeout(t);if(!r.ok)throw new Error('tts '+r.status);return r.blob()})
+    .then(function(b){if(!b||b.size<500)throw new Error('tts empty');return URL.createObjectURL(b)});
 }
+function warmSalaam(){
+  if(salaamUrl)return;
+  ttsFetch(salaamText,15000).then(function(u){salaamUrl=u}).catch(function(){});
+}
+warmSalaam();
+function cleanSpeak(text){
+  var clean=String(text||'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF*#]/gu,'').replace(/\s+/g,' ').trim();
+  if(clean.length>520){var cut=clean.lastIndexOf('।',520);clean=clean.slice(0,cut>200?cut+1:520);}
+  return clean;
+}
+function clearWatch(){if(watchInt){clearInterval(watchInt);watchInt=null;}}
 function speak(text,preview){
   var seq=++speakSeq;
+  var clean=cleanSpeak(text);
   speaking=true;
-  if(!preview)setStatus('बोल रही हूँ…','#f472b6');
-  var parts=chunksOf(text),idx=0,prefetched={};
-  function prefetch(i){
-    if(i>=parts.length||prefetched[i])return;
-    prefetched[i]=fetch('/api/tts?q='+encodeURIComponent(parts[i]))
-      .then(function(r){if(!r.ok)throw new Error('tts');return r.blob()})
-      .then(function(b){return URL.createObjectURL(b)})
-      .catch(function(){return null});
-  }
-  function finish(){
+  stopRec(); /* Noor bolte hue mic band — apni awaaz sunke atakti nahi */
+  if(!preview)setStatus('आवाज़ बन रही है…','#f472b6');
+  var urlP=(clean===salaamText&&salaamUrl)?Promise.resolve(salaamUrl)
+    :ttsFetch(clean,12000).catch(function(){
+       if(seq!==speakSeq)throw new Error('old');
+       setStatus('नूर की आवाज़ आ रही है…','#f472b6');
+       return ttsFetch(clean,12000);
+     });
+  urlP.then(function(url){
     if(seq!==speakSeq)return;
-    speaking=false;
-    if(!preview)afterSpeak();
-  }
-  function playNext(){
-    if(seq!==speakSeq)return;
-    if(idx>=parts.length){finish();return}
-    prefetch(idx);prefetch(idx+1);
-    var part=parts[idx],tries=0,watch=null;
-    function next(){if(watch)clearTimeout(watch);idx++;playNext();}
-    function attempt(){
+    if(!audioEl)audioEl=new Audio();
+    audioEl.pause();
+    audioEl.preload='auto';
+    audioEl.volume=speakerOn?1:0;
+    audioEl.src=url;
+    var played=false,lastT=-1,lastMove=Date.now();
+    function finish(){
       if(seq!==speakSeq)return;
-      tries++;
-      var srcP=prefetched[idx]||Promise.resolve(null);
-      srcP.then(function(url){
-        if(seq!==speakSeq)return;
-        try{
-          if(!audioEl)audioEl=new Audio();
-          audioEl.pause();
-          audioEl.volume=speakerOn?1:0;
-          audioEl.src=url||('/api/tts?q='+encodeURIComponent(part)+'&r='+tries);
-          audioEl.onended=next;
-          audioEl.onerror=retry;
-          if(watch)clearTimeout(watch);
-          watch=setTimeout(function(){if(seq===speakSeq&&speaking)next();},22000);
-          var pr=audioEl.play();
-          if(pr&&pr.catch)pr.catch(function(err){
-            if(err&&err.name==='NotAllowedError'){
-              setStatus('आवाज़ के लिए स्क्रीन एक बार छुओ','#facc15');
-              setTimeout(attempt,1200);
-            }else retry();
-          });
-        }catch(e){retry()}
+      clearWatch();speaking=false;
+      if(url!==salaamUrl){try{URL.revokeObjectURL(url)}catch(e){}}
+      if(preview){if(callActive)afterSpeak();else setStatus('कॉल करने के लिए तैयार');}
+      else afterSpeak();
+    }
+    function fail(){
+      if(seq!==speakSeq)return;
+      clearWatch();speaking=false;
+      setStatus('आवाज़ नहीं आई, फिर बोलो जान','#facc15');
+      if(callActive)setTimeout(function(){if(callActive&&!thinking&&!speaking)startRec()},600);
+    }
+    audioEl.onended=finish;
+    audioEl.onerror=fail;
+    /* watchdog: awaaz 10s tak aage na badhe to atakna khatm,
+       khud sunne par wapas. Lambi sahi awaaz nahi kategi. */
+    clearWatch();
+    watchInt=setInterval(function(){
+      if(seq!==speakSeq){clearWatch();return}
+      if(!played)return;
+      var ct=audioEl.currentTime||0;
+      if(ct!==lastT){lastT=ct;lastMove=Date.now();}
+      if(isFinite(audioEl.duration)&&audioEl.duration>0&&ct>=audioEl.duration-0.15){finish();return}
+      if(Date.now()-lastMove>10000){try{audioEl.pause()}catch(e){}fail();}
+    },1000);
+    function playNow(){
+      if(seq!==speakSeq||played)return;
+      played=true;lastMove=Date.now();
+      if(!preview)setStatus('बोल रही हूँ…','#f472b6');
+      var pr=audioEl.play();
+      if(pr&&pr.catch)pr.catch(function(err){
+        played=false;
+        if(err&&err.name==='NotAllowedError'){
+          setStatus('आवाज़ के लिए स्क्रीन एक बार छुओ','#facc15');
+          var retry=function(){document.removeEventListener('pointerdown',retry);playNow();};
+          document.addEventListener('pointerdown',retry);
+          setTimeout(function(){if(seq===speakSeq&&!played)fail()},10000);
+        }else fail();
       });
     }
-    function retry(){
-      if(seq!==speakSeq)return;
-      if(watch)clearTimeout(watch);
-      if(tries>=2){next();return}
-      prefetched[idx]=null;
-      setStatus('नूर की आवाज़ आ रही है…','#f472b6');
-      setTimeout(attempt,700);
-    }
-    attempt();
-  }
-  playNext();
+    /* preload: audio tayyar hote hi chalao, 3s se zyada wait nahi */
+    var ready=false;
+    function onReady(){if(ready)return;ready=true;playNow();}
+    audioEl.oncanplaythrough=onReady;
+    audioEl.onloadeddata=function(){setTimeout(onReady,150)};
+    try{audioEl.load()}catch(e){}
+    setTimeout(onReady,3000);
+  }).catch(function(){
+    if(seq!==speakSeq)return;
+    speaking=false;
+    setStatus('आवाज़ नहीं आई, फिर बोलो जान','#facc15');
+    if(callActive)setTimeout(function(){if(callActive&&!thinking&&!speaking)startRec()},600);
+  });
 }
 function stopSpeaking(){
-  speakSeq++;speaking=false;
+  speakSeq++;speaking=false;clearWatch();
   try{if(audioEl){audioEl.pause();audioEl.removeAttribute('src')}}catch(e){}
 }
-function afterSpeak(){if(callActive)startRec();else setStatus('कॉल करने के लिए तैयार');}
+function afterSpeak(){
+  if(callActive){setStatus('सुन रही हूँ… बोलो जान');setTimeout(function(){if(callActive&&!thinking&&!speaking&&!muted)startRec()},600);}
+  else setStatus('कॉल करने के लिए तैयार');
+}
 
 /* ---- recognition with backoff restart, never ends the call ---- */
 function startRec(){
@@ -283,7 +311,7 @@ function send(text){
   var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
   thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
   var ctrl=('AbortController' in window)?new AbortController():null;
-  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},20000);
+  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},14000);
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:history.slice(-30)}),
     signal:ctrl?ctrl.signal:undefined})
@@ -323,7 +351,7 @@ callBtn.addEventListener('click',function(){
   timerInt=setInterval(function(){
     var s=Math.floor((Date.now()-startedAt)/1000);
     timerEl.textContent=('0'+Math.floor(s/60)).slice(-2)+':'+('0'+(s%60)).slice(-2);},500);
-  speak('सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।');
+  speak(salaamText);
 });
 $('send').addEventListener('click',function(){
   unlockAudio();
