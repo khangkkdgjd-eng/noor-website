@@ -1,7 +1,8 @@
-// Noor AI website v10 — har language, premium Rs 1,000. Khan ki apni website.
+// Noor AI website v11 — har language, Premium Rs 1,000 UPaisa manual. Khan ki apni website.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 let EdgeTTS = null, EDGE_FORMAT = null;
@@ -184,12 +185,151 @@ async function chat(history, langHint) {
   return { reply: out.reply, brain: out.brain, ms: out.ms, score: out.score, lang };
 }
 
+
+// ---- Premium UPaisa manual system (v11) ----
+// Buyer UPaisa par Rs 1,000 bhejta hai, screenshot upload karta hai,
+// Owner PIN panel se approve karta hai, 30 din ka premium code milta hai.
+// UPaisa number aur Owner PIN Khan khud panel me dalega, code me koi number nahi.
+const DATA_FILE = process.env.NOOR_DATA_FILE || path.join(__dirname, 'noor-data.json');
+let DB = { ownerPinHash: '', ownerSalt: '', upaisaNumber: '', upaisaTitle: '', requests: [], codes: [] };
+try { const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); if (d && typeof d === 'object') DB = Object.assign(DB, d); } catch (e) {}
+function saveDB() {
+  try { const tmp = DATA_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(DB)); fs.renameSync(tmp, DATA_FILE); }
+  catch (e) { console.error('saveDB', e.message); }
+}
+const ownerSessions = new Map();
+function hashPin(pin, salt) { return crypto.createHash('sha256').update(salt + ':' + pin).digest('hex'); }
+function jsonRes(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
+function readJson(req, limit) {
+  return new Promise((resolve, reject) => {
+    let body = '', size = 0;
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('too big')); req.destroy(); return; } body += c; });
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(new Error('bad json')); } });
+    req.on('error', reject);
+  });
+}
+function isOwner(req) {
+  const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const exp = ownerSessions.get(t);
+  if (!exp || exp < Date.now()) { ownerSessions.delete(t); return false; }
+  return true;
+}
+function genPremiumCode() {
+  const part = () => crypto.randomBytes(2).toString('hex').toUpperCase();
+  return 'NOOR-' + part() + '-' + part();
+}
+async function handlePremium(req, res, url) {
+  const pathName = url.pathname;
+  try {
+    if (pathName === '/api/premium/info' && req.method === 'GET') {
+      return jsonRes(res, 200, { price: 1000, currency: 'PKR', days: 30, method: 'UPaisa',
+        configured: !!DB.upaisaNumber, upaisaNumber: DB.upaisaNumber || '', upaisaTitle: DB.upaisaTitle || '' });
+    }
+    if (pathName === '/api/premium/request' && req.method === 'POST') {
+      if (!DB.upaisaNumber) return jsonRes(res, 400, { error: 'UPaisa number is not set yet. Please try later.' });
+      const b = await readJson(req, 3600000);
+      const name = String(b.name || '').trim().slice(0, 60);
+      const deviceId = String(b.deviceId || '').trim().slice(0, 80);
+      const shot = String(b.screenshot || '');
+      if (!name || !deviceId) return jsonRes(res, 400, { error: 'Name is required.' });
+      if (!/^data:image\/(png|jpeg|jpg|webp);base64,/.test(shot) || shot.length > 3400000)
+        return jsonRes(res, 400, { error: 'Please upload a clear payment screenshot (image, under 2.5 MB).' });
+      const pending = DB.requests.filter(r => r.deviceId === deviceId && r.status === 'pending').length;
+      if (pending >= 3) return jsonRes(res, 429, { error: 'Your payment is already waiting for approval.' });
+      const r = { id: 'REQ-' + crypto.randomBytes(4).toString('hex').toUpperCase(), name, deviceId,
+        amount: 1000, method: 'UPaisa', screenshot: shot, status: 'pending', createdAt: Date.now(), code: '', expiresAt: 0 };
+      DB.requests.unshift(r); DB.requests = DB.requests.slice(0, 200); saveDB();
+      return jsonRes(res, 200, { ok: true, requestId: r.id, status: 'pending' });
+    }
+    if (pathName === '/api/premium/status' && req.method === 'GET') {
+      const id = url.searchParams.get('id') || '', deviceId = url.searchParams.get('deviceId') || '';
+      const r = DB.requests.find(x => x.id === id && x.deviceId === deviceId);
+      if (!r) return jsonRes(res, 404, { error: 'Request not found.' });
+      return jsonRes(res, 200, { status: r.status, code: r.status === 'approved' ? r.code : '', expiresAt: r.expiresAt || 0 });
+    }
+    if (pathName === '/api/premium/activate' && req.method === 'POST') {
+      const b = await readJson(req, 20000);
+      const code = String(b.code || '').trim().toUpperCase(), deviceId = String(b.deviceId || '').trim().slice(0, 80);
+      const c = DB.codes.find(x => x.code === code);
+      if (!c || !deviceId) return jsonRes(res, 400, { error: 'Wrong premium code.' });
+      if (c.expiresAt < Date.now()) return jsonRes(res, 400, { error: 'This premium code has expired.' });
+      if (c.deviceId && c.deviceId !== deviceId) return jsonRes(res, 400, { error: 'This code is already used on another phone.' });
+      c.deviceId = deviceId; c.activatedAt = c.activatedAt || Date.now(); saveDB();
+      return jsonRes(res, 200, { ok: true, premiumUntil: c.expiresAt });
+    }
+    if (pathName === '/api/premium/check' && req.method === 'GET') {
+      const deviceId = url.searchParams.get('deviceId') || '';
+      const c = DB.codes.filter(x => x.deviceId === deviceId && x.expiresAt > Date.now())
+        .sort((a, b) => b.expiresAt - a.expiresAt)[0];
+      return jsonRes(res, 200, { premium: !!c, premiumUntil: c ? c.expiresAt : 0 });
+    }
+    if (pathName === '/api/owner/status' && req.method === 'GET') {
+      return jsonRes(res, 200, { pinSet: !!DB.ownerPinHash, upaisaSet: !!DB.upaisaNumber });
+    }
+    if (pathName === '/api/owner/setup' && req.method === 'POST') {
+      if (DB.ownerPinHash) return jsonRes(res, 400, { error: 'Owner PIN is already set. Please login.' });
+      const b = await readJson(req, 20000); const pin = String(b.pin || '');
+      if (!/^\d{4,8}$/.test(pin)) return jsonRes(res, 400, { error: 'PIN must be 4 to 8 digits.' });
+      DB.ownerSalt = crypto.randomBytes(8).toString('hex');
+      DB.ownerPinHash = hashPin(pin, DB.ownerSalt); saveDB();
+      const token = crypto.randomBytes(24).toString('hex');
+      ownerSessions.set(token, Date.now() + 12 * 3600 * 1000);
+      return jsonRes(res, 200, { ok: true, token });
+    }
+    if (pathName === '/api/owner/login' && req.method === 'POST') {
+      const b = await readJson(req, 20000); const pin = String(b.pin || '');
+      if (!DB.ownerPinHash) return jsonRes(res, 400, { error: 'Owner PIN is not set yet.' });
+      const h = hashPin(pin, DB.ownerSalt);
+      if (!crypto.timingSafeEqual(Buffer.from(h), Buffer.from(DB.ownerPinHash)))
+        return jsonRes(res, 401, { error: 'Wrong PIN.' });
+      const token = crypto.randomBytes(24).toString('hex');
+      ownerSessions.set(token, Date.now() + 12 * 3600 * 1000);
+      return jsonRes(res, 200, { ok: true, token });
+    }
+    if (pathName.startsWith('/api/owner/')) {
+      if (!isOwner(req)) return jsonRes(res, 401, { error: 'Please login again.' });
+      if (pathName === '/api/owner/settings' && req.method === 'GET') {
+        return jsonRes(res, 200, { upaisaNumber: DB.upaisaNumber, upaisaTitle: DB.upaisaTitle, price: 1000 });
+      }
+      if (pathName === '/api/owner/settings' && req.method === 'POST') {
+        const b = await readJson(req, 20000);
+        const num = String(b.upaisaNumber || '').replace(/[\s-]/g, '');
+        const title = String(b.upaisaTitle || '').trim().slice(0, 60);
+        if (!/^\+?\d{10,15}$/.test(num)) return jsonRes(res, 400, { error: 'Please write a correct UPaisa number.' });
+        DB.upaisaNumber = num; DB.upaisaTitle = title; saveDB();
+        return jsonRes(res, 200, { ok: true });
+      }
+      if (pathName === '/api/owner/requests' && req.method === 'GET') {
+        return jsonRes(res, 200, { requests: DB.requests.slice(0, 100) });
+      }
+      if (pathName === '/api/owner/decide' && req.method === 'POST') {
+        const b = await readJson(req, 20000);
+        const r = DB.requests.find(x => x.id === String(b.id || ''));
+        if (!r) return jsonRes(res, 404, { error: 'Request not found.' });
+        if (b.action === 'approve') {
+          if (r.status !== 'approved') {
+            r.status = 'approved'; r.code = genPremiumCode();
+            r.expiresAt = Date.now() + 30 * 24 * 3600 * 1000;
+            DB.codes.unshift({ code: r.code, requestId: r.id, deviceId: r.deviceId, expiresAt: r.expiresAt, createdAt: Date.now(), activatedAt: 0 });
+          }
+        } else if (b.action === 'reject') { r.status = 'rejected'; }
+        else return jsonRes(res, 400, { error: 'Wrong action.' });
+        saveDB();
+        return jsonRes(res, 200, { ok: true, status: r.status, code: r.code || '', expiresAt: r.expiresAt || 0 });
+      }
+    }
+    return jsonRes(res, 404, { error: 'Not found.' });
+  } catch (e) {
+    return jsonRes(res, 400, { error: String(e && e.message || e).slice(0, 160) });
+  }
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.js': 'text/javascript', '.css': 'text/css' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 10, voice: 'noor-female-voice-per-language', languages: Object.keys(VOICES).length, premium: 'Rs 1,000/month unlimited free call full month', brain: process.env.GROQ_API_KEY?'groq-fast':'free-race-fast', groqConfigured: !!process.env.GROQ_API_KEY, neural: !!EdgeTTS }));
+    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 11, voice: 'noor-female-voice-per-language', languages: Object.keys(VOICES).length, premium: 'Rs 1,000/month UPaisa manual, 30 days unlimited free call', premiumActive: true, upaisaSet: !!DB.upaisaNumber, brain: process.env.GROQ_API_KEY?'groq-fast':'free-race-fast', groqConfigured: !!process.env.GROQ_API_KEY, neural: !!EdgeTTS }));
   }
   if (url.pathname === '/api/tts' && req.method === 'GET') {
     const q = (url.searchParams.get('q') || '').slice(0, 600).trim();
@@ -229,7 +369,8 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  const file = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\//, '');
+  if (url.pathname.startsWith('/api/premium/') || url.pathname.startsWith('/api/owner/')) { handlePremium(req, res, url); return; }
+  const file = url.pathname === '/' ? 'index.html' : url.pathname === '/owner' ? 'owner.html' : url.pathname.replace(/^\//, '');
   const full = path.join(PUBLIC, file);
   if (!full.startsWith(PUBLIC) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -239,6 +380,6 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(full).pipe(res);
 });
 server.listen(PORT, () => {
-  console.log('Noor v10 on port ' + PORT);
+  console.log('Noor v11 on port ' + PORT);
   noorTts('सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।', 'hi-IN').catch(() => {});
 });
