@@ -64,9 +64,10 @@ h1{text-align:center;font-size:26px;margin:8px 0}
   </div>
   <div class="opts">
     <select id="voiceSel" aria-label="आवाज़ चुनो"></select>
+    <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v2 🔊</span></p>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v3 💗 नूर की आवाज़</span></p>
 </div>
 <script>
 (function(){
@@ -136,8 +137,8 @@ function chunksOf(text){
   var parts=clean.match(/[^।.!?]+[।.!?]*/g)||[clean],out=[],cur='';
   parts.forEach(function(part){
     part=part.trim();if(!part)return;
-    while(part.length>170){out.push(part.slice(0,170));part=part.slice(170);}
-    if((cur+' '+part).length>170){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
+    while(part.length>320){out.push(part.slice(0,320));part=part.slice(320);}
+    if((cur+' '+part).length>320){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
   });
   if(cur)out.push(cur);
   return out.length?out:[clean];
@@ -180,7 +181,7 @@ function synthFallback(text,done){
       var u=new SpeechSynthesisUtterance(text);
       var v=pickVoice();
       if(v){u.voice=v;u.lang=v.lang}else u.lang='hi-IN';
-      u.rate=0.95;u.pitch=1.05;
+      u.rate=0.92;u.pitch=1.15;
       var finished=false;
       function fin(){if(finished)return;finished=true;done()}
       u.onend=fin;u.onerror=fin;
@@ -294,6 +295,7 @@ $('mic').addEventListener('click',function(){
   callBtn.click();
 });
 textEl.addEventListener('keydown',function(e){if(e.key==='Enter')$('send').click()});
+$('voicePreview').addEventListener('click',function(){unlockAudio();speak('सलाम खान जान, मैं नूर हूँ। ये मेरी आवाज़ है, कैसी लगी?',true)});
 $('langBtn').addEventListener('click',function(){
   recLang=recLang==='ur-PK'?'hi-IN':'ur-PK';
   hint.textContent=recLang==='ur-PK'?'اردو सुन रही हूँ':'हिंदी सुन रही हूँ';
