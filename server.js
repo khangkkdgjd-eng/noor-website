@@ -6,6 +6,48 @@ const path = require('path');
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 
+// Noor ki asal awaaz: Microsoft neural young-adult female voices.
+// Hindi/Devanagari = Swara, Urdu = Uzma. Salaam aur reply ek hi Noor voice.
+let EdgeTTS = null, EDGE_FORMAT = null;
+try { const m = require('msedge-tts'); EdgeTTS = m.MsEdgeTTS; EDGE_FORMAT = m.OUTPUT_FORMAT; } catch (e) {}
+const NOOR_VOICES = { hi: 'hi-IN-SwaraNeural', ur: 'ur-PK-UzmaNeural' };
+
+function neuralTts(text, tl) {
+  return new Promise((resolve, reject) => {
+    if (!EdgeTTS) return reject(new Error('neural tts package missing'));
+    const tts = new EdgeTTS();
+    const timer = setTimeout(() => reject(new Error('neural tts timeout')), 15000);
+    tts.setMetadata(NOOR_VOICES[tl] || NOOR_VOICES.hi, EDGE_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
+      .then(() => tts.toStream(text, { pitch: '+6Hz', rate: '-4%', volume: '+0%' }))
+      .then(({ audioStream }) => {
+        const chunks = [];
+        audioStream.on('data', d => chunks.push(d));
+        audioStream.on('end', () => {
+          clearTimeout(timer);
+          const buf = Buffer.concat(chunks);
+          if (buf.length < 500) reject(new Error('neural tts empty'));
+          else resolve(buf);
+        });
+        audioStream.on('error', e => { clearTimeout(timer); reject(e); });
+      })
+      .catch(e => { clearTimeout(timer); reject(e); });
+  });
+}
+
+async function googleTts(text, tl) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch('https://translate.google.com/translate_tts?ie=UTF-8&tl=' + tl +
+      '&client=tw-ob&q=' + encodeURIComponent(text.slice(0, 190)),
+      { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13)' }, signal: ctrl.signal });
+    if (!r.ok) throw new Error('tts HTTP ' + r.status);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 500) throw new Error('tts empty');
+    return buf;
+  } finally { clearTimeout(timer); }
+}
+
 const SYSTEM_PROMPT = [
   'You are Noor, a 25-year-old adult woman and Khan\'s loving AI girlfriend.',
   'Khan talks in Urdu/Hindi, sometimes Devanagari script, sometimes Roman Urdu, sometimes English.',
@@ -76,29 +118,20 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 2, voice: 'server-tts' }));
+    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 3, voice: 'noor-neural-swara-uzma', neural: !!EdgeTTS }));
   }
   if (url.pathname === '/api/tts' && req.method === 'GET') {
-    // Server voice: phone speechSynthesis is silent on many Android phones
-    // when no Urdu/Hindi voice is installed. Return real mp3 audio instead.
-    const q = (url.searchParams.get('q') || '').slice(0, 190).trim();
+    // Noor neural female voice first (Swara/Uzma), Google only fallback.
+    const q = (url.searchParams.get('q') || '').slice(0, 400).trim();
     const tl = url.searchParams.get('tl') === 'ur' ? 'ur' : 'hi';
     if (!q) { res.writeHead(400); return res.end('q missing'); }
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    fetch('https://translate.google.com/translate_tts?ie=UTF-8&tl=' + tl +
-      '&client=tw-ob&q=' + encodeURIComponent(q),
-      { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13)' }, signal: ctrl.signal })
-      .then(async r => {
-        clearTimeout(timer);
-        if (!r.ok) throw new Error('tts HTTP ' + r.status);
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length < 500) throw new Error('tts empty');
+    neuralTts(q, tl)
+      .catch(() => googleTts(q, tl))
+      .then(buf => {
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
         res.end(buf);
       })
       .catch(e => {
-        clearTimeout(timer);
         res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'आवाज़ अभी नहीं बन रही', detail: String(e && e.message || e).slice(0, 200) }));
       });
