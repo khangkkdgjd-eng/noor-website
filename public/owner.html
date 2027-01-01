@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Noor Owner Panel 👑</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#160a1e;color:#fff;font-family:system-ui,sans-serif;min-height:100vh}
+.wrap{max-width:520px;margin:0 auto;padding:18px 14px 40px}
+h1{text-align:center;font-size:28px;margin:10px 0 4px}
+.sub{text-align:center;color:#f9a8d4;margin-bottom:16px}
+.card{background:linear-gradient(180deg,#3b1454,#1d0b2e);border:2px solid #7e22ce;border-radius:22px;padding:20px;margin-top:16px}
+.card h2{font-size:21px;margin-bottom:8px}
+.upaisaLogo{display:inline-flex;align-items:center;gap:8px;background:#0a7a42;color:#fff;border-radius:14px;padding:8px 16px 8px 8px;font-size:24px;font-weight:900}
+.upaisaLogo i{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;background:#fff;color:#0a7a42;border-radius:10px;font-style:normal;font-size:28px}
+.field{width:100%;padding:14px 16px;border:1px solid #7e22ce;border-radius:14px;background:#160a1e;color:#fff;font-size:18px;margin-top:10px}
+button{width:100%;padding:15px;border:none;border-radius:999px;background:#22c55e;color:#052e12;font-size:18px;font-weight:900;margin-top:14px}
+button.ghost{background:#2a1238;color:#fff}
+.msg{color:#f9a8d4;margin-top:10px;text-align:center;min-height:22px}
+.req{border:1px solid #7e22ce;border-radius:16px;padding:14px;margin-top:14px;background:#160a1e}
+.req img{width:100%;border-radius:12px;margin-top:10px}
+.req .meta{color:#fbcfe8;font-size:15px;line-height:1.6}
+.badge{display:inline-block;border-radius:999px;padding:3px 12px;font-weight:800;font-size:13px}
+.pending{background:#713f12;color:#fde68a}.approved{background:#14532d;color:#86efac}.rejected{background:#7f1d1d;color:#fca5a5}
+.row{display:flex;gap:10px}.row button{flex:1}
+.reject{background:#ef4444;color:#fff}
+.code{font-size:22px;font-weight:900;color:#fbbf24;margin-top:8px;word-break:break-all}
+#panel{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Noor Owner Panel 👑</h1>
+  <p class="sub">Premium Rs 1,000 / Month — UPaisa Payment Approval</p>
+
+  <div class="card" id="loginCard">
+    <h2 id="loginTitle">Owner Login</h2>
+    <p style="color:#fbcfe8" id="loginHint">Write your Owner PIN.</p>
+    <input class="field" id="pin" type="password" inputmode="numeric" placeholder="Owner PIN">
+    <button id="loginBtn">Login</button>
+    <p class="msg" id="loginMsg"></p>
+  </div>
+
+  <div id="panel">
+    <div class="card">
+      <div class="upaisaLogo"><i>U</i>UPaisa</div>
+      <h2 style="margin-top:12px">Your UPaisa Account</h2>
+      <p style="color:#fbcfe8">Buyers will send Rs 1,000 to this number.</p>
+      <input class="field" id="upaisaNumber" inputmode="tel" placeholder="UPaisa number">
+      <input class="field" id="upaisaTitle" placeholder="Account title (your name)">
+      <button id="saveBtn">💾 Save UPaisa Number</button>
+      <p class="msg" id="saveMsg"></p>
+    </div>
+
+    <div class="card">
+      <h2>💰 Payment Requests</h2>
+      <p style="color:#fbcfe8">Check your UPaisa app first. Approve only when Rs 1,000 has really arrived.</p>
+      <button class="ghost" id="refreshBtn">🔄 Refresh Requests</button>
+      <div id="requests"></div>
+      <p class="msg" id="reqMsg"></p>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var token=sessionStorage.getItem('noor-owner-token')||'';
+var pinSet=true;
+function api(path,opts){
+  opts=opts||{};opts.headers=opts.headers||{};
+  opts.headers['Content-Type']='application/json';
+  if(token)opts.headers['Authorization']='Bearer '+token;
+  return fetch(path,opts).then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})});
+}
+fetch('/api/owner/status').then(function(r){return r.json()}).then(function(d){
+  pinSet=!!d.pinSet;
+  if(!pinSet){
+    $('loginTitle').textContent='Set Your Owner PIN';
+    $('loginHint').textContent='First time: choose a 4 to 8 digit PIN. Only you will know it.';
+    $('loginBtn').textContent='Set PIN & Open Panel';
+  }
+  if(token)openPanel();
+}).catch(function(){});
+$('loginBtn').addEventListener('click',function(){
+  var pin=$('pin').value.trim();
+  if(!/^\d{4,8}$/.test(pin)){$('loginMsg').textContent='PIN must be 4 to 8 digits.';return;}
+  api(pinSet?'/api/owner/login':'/api/owner/setup',{method:'POST',body:JSON.stringify({pin:pin})})
+  .then(function(x){
+    if(!x.ok){$('loginMsg').textContent=x.d.error||'Wrong PIN.';return;}
+    token=x.d.token;sessionStorage.setItem('noor-owner-token',token);
+    $('pin').value='';openPanel();
+  }).catch(function(){$('loginMsg').textContent='Internet problem. Please try again.';});
+});
+function openPanel(){
+  $('loginCard').style.display='none';$('panel').style.display='block';
+  api('/api/owner/settings').then(function(x){
+    if(x.ok){$('upaisaNumber').value=x.d.upaisaNumber||'';$('upaisaTitle').value=x.d.upaisaTitle||'';}
+    else{$('loginCard').style.display='block';$('panel').style.display='none';}
+  });
+  loadRequests();
+}
+$('saveBtn').addEventListener('click',function(){
+  api('/api/owner/settings',{method:'POST',body:JSON.stringify({
+    upaisaNumber:$('upaisaNumber').value.trim(),upaisaTitle:$('upaisaTitle').value.trim()})})
+  .then(function(x){$('saveMsg').textContent=x.ok?'✅ UPaisa number saved. Buyers can pay now.':(x.d.error||'Please try again.');});
+});
+function esc(t){return String(t||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function loadRequests(){
+  api('/api/owner/requests').then(function(x){
+    if(!x.ok){$('reqMsg').textContent=x.d.error||'';return;}
+    var list=x.d.requests||[];
+    if(!list.length){$('requests').innerHTML='<p style="color:#a78bfa;margin-top:12px">No payment requests yet.</p>';return;}
+    $('requests').innerHTML=list.map(function(r){
+      var when=new Date(r.createdAt).toLocaleString();
+      var h='<div class="req"><span class="badge '+esc(r.status)+'">'+esc(r.status.toUpperCase())+'</span>'
+        +'<div class="meta" style="margin-top:8px"><b>'+esc(r.name)+'</b> — Rs '+esc(r.amount)+' via UPaisa<br>'+esc(r.id)+' • '+esc(when)+'</div>';
+      if(r.screenshot)h+='<img src="'+r.screenshot+'" alt="Payment screenshot">';
+      if(r.status==='approved'&&r.code)h+='<div class="code">👑 '+esc(r.code)+'</div><div class="meta">Premium till '+esc(new Date(r.expiresAt).toLocaleDateString())+'</div>';
+      if(r.status==='pending')h+='<div class="row"><button data-approve="'+esc(r.id)+'">✅ Approve</button>'
+        +'<button class="reject" data-reject="'+esc(r.id)+'">❌ Reject</button></div>';
+      return h+'</div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-approve]'),function(b){
+      b.addEventListener('click',function(){decide(b.getAttribute('data-approve'),'approve');});});
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reject]'),function(b){
+      b.addEventListener('click',function(){decide(b.getAttribute('data-reject'),'reject');});});
+  });
+}
+function decide(id,action){
+  api('/api/owner/decide',{method:'POST',body:JSON.stringify({id:id,action:action})})
+  .then(function(x){
+    $('reqMsg').textContent=x.ok?(action==='approve'?'✅ Approved! Premium code: '+x.d.code:'❌ Rejected.'):(x.d.error||'Please try again.');
+    loadRequests();
+  });
+}
+$('refreshBtn').addEventListener('click',loadRequests);
+})();
+</script>
+</body>
+</html>

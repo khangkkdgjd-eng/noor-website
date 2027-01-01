@@ -58,6 +58,15 @@ h1{text-align:center;font-size:26px;margin:8px 0}
 .modal.on{display:block}
 .plan{max-width:420px;margin:30px auto;background:linear-gradient(180deg,#3b1454,#1d0b2e);border:2px solid #f472b6;border-radius:26px;padding:24px;text-align:center}
 .plan h2{font-size:30px}.price{font-size:42px;font-weight:900;color:#fbbf24;margin:10px}.plan li{text-align:left;margin:9px 18px;font-size:17px}.plan button{width:100%;padding:15px;border:none;border-radius:999px;background:#22c55e;color:#052e12;font-size:19px;font-weight:900;margin-top:14px}.plan .close{background:#2a1238;color:#fff}
+.upaisaLogo{display:inline-flex;align-items:center;gap:8px;background:#0a7a42;color:#fff;border-radius:14px;padding:8px 16px 8px 8px;font-size:24px;font-weight:900;margin:8px auto}
+.upaisaLogo i{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;background:#fff;color:#0a7a42;border-radius:10px;font-style:normal;font-size:28px}
+.plan .field{width:100%;padding:13px 16px;border:1px solid #7e22ce;border-radius:14px;background:#160a1e;color:#fff;font-size:17px;margin-top:10px;text-align:left}
+.plan .step{text-align:left;margin:12px 4px 0;font-size:16px;color:#fbcfe8}
+.paynum{font-size:26px;font-weight:900;color:#fff;background:#160a1e;border:1px dashed #22c55e;border-radius:14px;padding:12px;margin-top:8px;word-break:break-all}
+.plan .copy{background:#2a1238;color:#86efac;border:1px solid #22c55e}
+.plan .shot{margin-top:10px;border:2px dashed #ec4899;border-radius:14px;padding:16px;color:#f9a8d4;font-size:16px;display:block;cursor:pointer}
+.plan .shot img{max-width:100%;border-radius:10px;margin-top:8px}
+#premiumBadge{display:none;margin:10px auto 0;background:linear-gradient(90deg,#f59e0b,#ec4899);color:#fff;border-radius:999px;padding:9px 20px;font-weight:900;font-size:16px;text-align:center;width:fit-content}
 .privacy{text-align:center;color:#a78bfa;font-size:12px;margin-top:14px;line-height:1.5}
 </style>
 </head>
@@ -93,9 +102,28 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <select id="langSelect" aria-label="Language"></select>
   </div>
   <button class="premiumBtn" id="premiumBtn">👑 Premium — Rs 1,000 / Month</button>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v10 🌍 हर भाषा वाली नूर</span></p>
+  <div id="premiumBadge"></div>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v11 👑 Premium UPaisa वाली नूर</span></p>
 </div>
-<div class="modal" id="premiumModal"><div class="plan"><h2>Noor Premium 👑</h2><div class="price">Rs 1,000<small> / Month</small></div><ul><li>💗 Unlimited Free Call for the Full Month</li><li>🎤 One Sweet Noor Voice</li><li>🧠 She Remembers Your Talks</li><li>⚡ Fast Replies, Less Waiting</li></ul><button id="premiumBuy">Get Premium</button><button class="close" id="premiumClose">Close</button><p id="premiumMsg" style="margin-top:10px;color:#f9a8d4"></p></div></div>
+<div class="modal" id="premiumModal"><div class="plan">
+<h2>Noor Premium 👑</h2><div class="price">Rs 1,000<small> / Month</small></div>
+<ul><li>💗 Unlimited Free Call for the Full Month</li><li>🎤 One Sweet Noor Voice</li><li>🌍 Talk in Any Language</li><li>⚡ Fast Replies, Less Waiting</li></ul>
+<div class="upaisaLogo"><i>U</i>UPaisa</div>
+<p class="step"><b>Step 1:</b> Send <b>Rs 1,000</b> from your UPaisa app to this number:</p>
+<div class="paynum" id="upaisaNumber">Loading…</div>
+<p id="upaisaTitle" style="color:#f9a8d4;margin-top:6px"></p>
+<button class="copy" id="copyNumber">📋 Copy UPaisa Number</button>
+<p class="step"><b>Step 2:</b> Write your name and upload the payment screenshot:</p>
+<input class="field" id="buyerName" placeholder="Your name">
+<label class="shot" id="shotLabel">📸 Tap here to upload payment screenshot<input type="file" id="shotInput" accept="image/*" style="display:none"></label>
+<button id="premiumBuy">✅ I Paid — Submit Screenshot</button>
+<p class="step"><b>Step 3:</b> After approval, your 30-day Premium code will show here automatically.</p>
+<button class="copy" id="checkStatus">🔎 Check My Approval</button>
+<input class="field" id="codeInput" placeholder="Premium code (NOOR-XXXX-XXXX)">
+<button class="copy" id="activateCode">👑 Activate Premium Code</button>
+<button class="close" id="premiumClose">Close</button>
+<p id="premiumMsg" style="margin-top:10px;color:#f9a8d4"></p>
+</div></div>
 <script>
 (function(){
 'use strict';
@@ -418,9 +446,80 @@ $('voicePreview').addEventListener('click',function(){unlockAudio();speak('स�
 $('muteBtn').addEventListener('click',function(){muted=!muted;this.className='ctl'+(muted?' off':'');this.innerHTML=(muted?'🔇':'🎤')+'<small>माइक</small>';if(muted){stopRec();setStatus('माइक बंद है','#facc15')}else if(callActive&&!thinking&&!speaking)startRec();});
 $('speakerBtn').addEventListener('click',function(){speakerOn=!speakerOn;this.className='ctl'+(speakerOn?'':' off');this.innerHTML=(speakerOn?'🔊':'🔇')+'<small>आवाज़</small>';if(audioEl)audioEl.volume=speakerOn?1:0;});
 $('endCall').addEventListener('click',function(){unlockAudio();callBtn.click();this.innerHTML=(callActive?'📵':'📞')+'<small>कॉल</small>';});
-$('premiumBtn').addEventListener('click',function(){$('premiumModal').className='modal on'});
-$('premiumClose').addEventListener('click',function(){$('premiumModal').className='modal'});
-$('premiumBuy').addEventListener('click',function(){$('premiumMsg').textContent='Premium is coming soon. Calls are free for now.';});
+// ---- Premium UPaisa (v11) ----
+var deviceId=localStorage.getItem('noor-device')||'';
+if(!deviceId){deviceId='DEV-'+Math.random().toString(16).slice(2,10).toUpperCase()+'-'+Date.now().toString(16).toUpperCase();localStorage.setItem('noor-device',deviceId);}
+var shotData='';
+function pmsg(t){$('premiumMsg').textContent=t;}
+function showPremiumBadge(until){
+  var b=$('premiumBadge');
+  if(until&&until>Date.now()){var days=Math.max(1,Math.ceil((until-Date.now())/86400000));
+    b.style.display='block';b.textContent='👑 Premium Active — '+days+' days left';
+    $('premiumBtn').textContent='👑 Premium Active — '+days+' Days Left';}
+  else{b.style.display='none';}
+}
+function loadPremiumInfo(){
+  fetch('/api/premium/info').then(function(r){return r.json()}).then(function(d){
+    if(d.configured){$('upaisaNumber').textContent=d.upaisaNumber;$('upaisaTitle').textContent=d.upaisaTitle?('Account title: '+d.upaisaTitle):'';}
+    else{$('upaisaNumber').textContent='Coming soon';$('upaisaTitle').textContent='UPaisa payment will open shortly.';}
+  }).catch(function(){$('upaisaNumber').textContent='Please check again';});
+  fetch('/api/premium/check?deviceId='+encodeURIComponent(deviceId)).then(function(r){return r.json()})
+    .then(function(d){showPremiumBadge(d.premiumUntil);}).catch(function(){});
+}
+$('premiumBtn').addEventListener('click',function(){$('premiumModal').className='modal on';loadPremiumInfo();checkApproval(true);});
+$('premiumClose').addEventListener('click',function(){$('premiumModal').className='modal';});
+$('copyNumber').addEventListener('click',function(){
+  var n=$('upaisaNumber').textContent.trim();
+  if(n&&navigator.clipboard)navigator.clipboard.writeText(n).then(function(){pmsg('UPaisa number copied ✅');});
+});
+$('shotInput').addEventListener('change',function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  if(f.size>2500000){pmsg('Screenshot is too big. Please send a smaller image.');return;}
+  var rd=new FileReader();
+  rd.onload=function(){shotData=String(rd.result||'');
+    $('shotLabel').innerHTML='✅ Screenshot selected<img src="'+shotData+'">';};
+  rd.readAsDataURL(f);
+});
+$('premiumBuy').addEventListener('click',function(){
+  var name=$('buyerName').value.trim();
+  if(!name){pmsg('Please write your name first.');return;}
+  if(!shotData){pmsg('Please upload your UPaisa payment screenshot.');return;}
+  pmsg('Sending… please wait');
+  fetch('/api/premium/request',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:name,deviceId:deviceId,screenshot:shotData})})
+  .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+  .then(function(x){
+    if(!x.ok){pmsg(x.d.error||'Please try again.');return;}
+    localStorage.setItem('noor-request',x.d.requestId);
+    pmsg('✅ Screenshot received! Approval is pending. Tap "Check My Approval" after some time.');
+  }).catch(function(){pmsg('Internet problem. Please try again.');});
+});
+function checkApproval(silent){
+  var id=localStorage.getItem('noor-request')||'';
+  if(!id){if(!silent)pmsg('No payment request yet. First send Rs 1,000 and submit your screenshot.');return;}
+  fetch('/api/premium/status?id='+encodeURIComponent(id)+'&deviceId='+encodeURIComponent(deviceId))
+  .then(function(r){return r.json()}).then(function(d){
+    if(d.status==='approved'&&d.code){
+      $('codeInput').value=d.code;
+      pmsg('🎉 Approved! Your Premium code is filled above. Tap "Activate Premium Code".');
+    }else if(d.status==='rejected'){pmsg('Payment was not approved. Please check your screenshot and send again.');}
+    else if(!silent){pmsg('⏳ Still waiting for approval. Please check again after some time.');}
+  }).catch(function(){if(!silent)pmsg('Internet problem. Please try again.');});
+}
+$('checkStatus').addEventListener('click',function(){checkApproval(false);});
+$('activateCode').addEventListener('click',function(){
+  var code=$('codeInput').value.trim().toUpperCase();
+  if(!code){pmsg('Please write your premium code.');return;}
+  fetch('/api/premium/activate',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:code,deviceId:deviceId})})
+  .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
+  .then(function(x){
+    if(!x.ok){pmsg(x.d.error||'Wrong code.');return;}
+    showPremiumBadge(x.d.premiumUntil);
+    pmsg('👑 Premium is ON for 30 days. Enjoy unlimited free call!');
+  }).catch(function(){pmsg('Internet problem. Please try again.');});
+});
+loadPremiumInfo();
 $('langSelect').addEventListener('change',function(){
   langMode=this.value;try{localStorage.setItem('noor-lang',langMode)}catch(e){}
   if(langMode!=='auto'){recLang=langMode;replyLang=langMode;hint.textContent='Language: '+this.options[this.selectedIndex].text;}
