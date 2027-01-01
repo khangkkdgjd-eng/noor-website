@@ -90,12 +90,12 @@ h1{text-align:center;font-size:26px;margin:8px 0}
   </div>
   <div class="opts">
     <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
-    <button id="langBtn">اردو / हिंदी</button>
+    <select id="langSelect" aria-label="Language"></select>
   </div>
-  <button class="premiumBtn" id="premiumBtn">👑 Premium — सिर्फ़ Rs 299 / महीना</button>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v9 💗 कॉल वाली नूर</span></p>
+  <button class="premiumBtn" id="premiumBtn">👑 Premium — Rs 1,000 / Month</button>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v10 🌍 हर भाषा वाली नूर</span></p>
 </div>
-<div class="modal" id="premiumModal"><div class="plan"><h2>नूर Premium 👑</h2><div class="price">Rs 299<small>/महीना</small></div><ul><li>💗 रोज़ ज़्यादा call time</li><li>🎤 एक ही प्यारी Noor voice</li><li>🧠 तुम्हारी बातें याद</li><li>⚡ तेज़ जवाब, कम अटकना</li></ul><button id="premiumBuy">Premium लो</button><button class="close" id="premiumClose">बंद करो</button><p id="premiumMsg" style="margin-top:10px;color:#f9a8d4"></p></div></div>
+<div class="modal" id="premiumModal"><div class="plan"><h2>Noor Premium 👑</h2><div class="price">Rs 1,000<small> / Month</small></div><ul><li>💗 Unlimited Free Call for the Full Month</li><li>🎤 One Sweet Noor Voice</li><li>🧠 She Remembers Your Talks</li><li>⚡ Fast Replies, Less Waiting</li></ul><button id="premiumBuy">Get Premium</button><button class="close" id="premiumClose">Close</button><p id="premiumMsg" style="margin-top:10px;color:#f9a8d4"></p></div></div>
 <script>
 (function(){
 'use strict';
@@ -103,8 +103,38 @@ var $=function(id){return document.getElementById(id)};
 var statusEl=$('status'),wave=$('wave'),chatEl=$('chat'),callBtn=$('call'),hint=$('hint'),
     timerEl=$('timer'),textEl=$('text'),memoryEl=$('memory'),brainEl=$('brain');
 var history=[];try{history=JSON.parse(localStorage.getItem('noor-history')||'[]')}catch(e){history=[]}
-var callActive=false,thinking=false,speaking=false,rec=null,recLang='ur-PK',muted=false,speakerOn=true,
+var callActive=false,thinking=false,speaking=false,rec=null,recLang='ur-PK',langMode='auto',replyLang='hi-IN',muted=false,speakerOn=true,
     startedAt=0,timerInt=null,thinkInt=null,restartDelay=300,recActive=false,restartTimer=null,silenceTimer=null,lastHeard='',recGen=0,lastSendText='',lastSendAt=0,errorIdx=0,listenWatch=null;
+var LANGS=[['auto','🌍 Auto Language'],['ur-PK','اردو Urdu'],['hi-IN','हिंदी Hindi'],['en-US','English'],['pa-IN','ਪੰਜਾਬੀ Punjabi'],['ps-AF','پښتو Pashto'],['fa-IR','فارسی Persian'],['ar-SA','العربية Arabic'],['bn-IN','বাংলা Bengali'],['mr-IN','मराठी Marathi'],['gu-IN','ગુજરાતી Gujarati'],['ta-IN','தமிழ் Tamil'],['te-IN','తెలుగు Telugu'],['kn-IN','ಕನ್ನಡ Kannada'],['ml-IN','മലയാളം Malayalam'],['ne-NP','नेपाली Nepali'],['si-LK','සිංහල Sinhala'],['es-ES','Español Spanish'],['fr-FR','Français French'],['de-DE','Deutsch German'],['it-IT','Italiano Italian'],['pt-BR','Português Portuguese'],['nl-NL','Nederlands Dutch'],['ru-RU','Русский Russian'],['uk-UA','Українська Ukrainian'],['tr-TR','Türkçe Turkish'],['id-ID','Bahasa Indonesia'],['ms-MY','Bahasa Melayu'],['th-TH','ไทย Thai'],['vi-VN','Tiếng Việt Vietnamese'],['ja-JP','日本語 Japanese'],['ko-KR','한국어 Korean'],['zh-CN','中文 Chinese'],['pl-PL','Polski Polish'],['sv-SE','Svenska Swedish'],['da-DK','Dansk Danish'],['nb-NO','Norsk Norwegian'],['fi-FI','Suomi Finnish'],['cs-CZ','Čeština Czech'],['ro-RO','Română Romanian'],['hu-HU','Magyar Hungarian'],['el-GR','Ελληνικά Greek'],['he-IL','עברית Hebrew'],['fil-PH','Filipino'],['sw-KE','Kiswahili'],['am-ET','አማርኛ Amharic'],['az-AZ','Azərbaycan'],['kk-KZ','Қазақша Kazakh'],['uz-UZ','Oʻzbek Uzbek'],['my-MM','မြန်မာ Burmese'],['km-KH','ខ្មែរ Khmer']];
+function detectLang(t){
+ t=String(t||'');
+ if(/[\u0600-\u06FF]/.test(t)){if(/[ښځڅځډړږ]/.test(t))return 'ps-AF';if(/[پچگژ]/.test(t))return 'fa-IR';if(/[ٹڈڑےھ]/.test(t))return 'ur-PK';return 'ar-SA';}
+ if(/[\u0900-\u097F]/.test(t))return 'hi-IN';
+ if(/[\u0A00-\u0A7F]/.test(t))return 'pa-IN';
+ if(/[\u0980-\u09FF]/.test(t))return 'bn-IN';
+ if(/[\u0A80-\u0AFF]/.test(t))return 'gu-IN';
+ if(/[\u0B80-\u0BFF]/.test(t))return 'ta-IN';
+ if(/[\u0C00-\u0C7F]/.test(t))return 'te-IN';
+ if(/[\u0C80-\u0CFF]/.test(t))return 'kn-IN';
+ if(/[\u0D00-\u0D7F]/.test(t))return 'ml-IN';
+ if(/[\u0D80-\u0DFF]/.test(t))return 'si-LK';
+ if(/[\u0E00-\u0E7F]/.test(t))return 'th-TH';
+ if(/[\u3040-\u30FF]/.test(t))return 'ja-JP';
+ if(/[\uAC00-\uD7AF]/.test(t))return 'ko-KR';
+ if(/[\u4E00-\u9FFF]/.test(t))return 'zh-CN';
+ if(/[\u0400-\u04FF]/.test(t))return /[іїєґ]/i.test(t)?'uk-UA':'ru-RU';
+ if(/[\u0370-\u03FF]/.test(t))return 'el-GR';
+ if(/[\u0590-\u05FF]/.test(t))return 'he-IL';
+ if(/[\u1200-\u137F]/.test(t))return 'am-ET';
+ if(/[\u1000-\u109F]/.test(t))return 'my-MM';
+ if(/[\u1780-\u17FF]/.test(t))return 'km-KH';
+ var low=' '+t.toLowerCase()+' ';
+ var kw=[['es-ES',[' hola ',' gracias ',' como estas ',' te quiero ']],['fr-FR',[' bonjour ',' merci ',' comment ',' je t']],['de-DE',[' hallo ',' danke ',' wie geht ',' ich liebe ']],['it-IT',[' ciao ',' grazie ',' come stai ',' ti amo ']],['pt-BR',[' olá ',' obrigado ',' como você ',' eu te amo ']],['tr-TR',[' merhaba ',' teşekkür ',' nasılsın ',' seni seviyorum ']],['id-ID',[' halo ',' terima kasih ',' apa kabar ',' aku cinta ']],['ms-MY',[' hai ',' terima kasih ',' apa khabar ',' saya cinta ']],['vi-VN',[' xin chào ',' cảm ơn ',' bạn khỏe ',' anh yêu ']],['nl-NL',[' hallo ',' dank je ',' hoe gaat ',' ik hou van ']],['pl-PL',[' cześć ',' dziękuję ',' jak się ',' kocham ']],['sv-SE',[' hej ',' tack ',' hur mår ',' jag älskar ']],['fil-PH',[' kamusta ',' salamat ',' mahal kita ']],['sw-KE',[' jambo ',' asante ',' habari ',' nakupenda ']],['ur-PK',[' assalam ',' kya haal ',' kaise ho ',' tum kaisi ',' meri jaan ',' mohabbat ']]];
+ for(var i=0;i<kw.length;i++){for(var j=0;j<kw[i][1].length;j++){if(low.indexOf(kw[i][1][j])>=0)return kw[i][0];}}
+ return 'en-US';
+}
+(function(){var sel=$('langSelect');LANGS.forEach(function(L){var o=document.createElement('option');o.value=L[0];o.textContent=L[1];sel.appendChild(o);});try{langMode=localStorage.getItem('noor-lang')||'auto';}catch(e){}sel.value=langMode;if(langMode!=='auto'){recLang=langMode;replyLang=langMode;}})();
+
 
 function setStatus(t,color){statusEl.textContent=t;statusEl.style.background=color||'#22c55e';
   var cs=$('callsub');if(cs)cs.textContent=t;
@@ -140,10 +170,10 @@ function unlockAudio(){
 }
 document.addEventListener('pointerdown',unlockAudio);
 document.addEventListener('touchstart',unlockAudio);
-function ttsFetch(text,ms){
+function ttsFetch(text,ms,lang){
   var ctrl=('AbortController' in window)?new AbortController():null;
   var t=setTimeout(function(){if(ctrl)ctrl.abort()},ms||12000);
-  return fetch('/api/tts?q='+encodeURIComponent(text),{signal:ctrl?ctrl.signal:undefined})
+  return fetch('/api/tts?lang='+encodeURIComponent(lang||replyLang||'hi-IN')+'&q='+encodeURIComponent(text),{signal:ctrl?ctrl.signal:undefined})
     .then(function(r){clearTimeout(t);if(!r.ok)throw new Error('tts '+r.status);return r.blob()})
     .then(function(b){if(!b||b.size<500)throw new Error('tts empty');return URL.createObjectURL(b)});
 }
@@ -159,17 +189,17 @@ function cleanSpeak(text){
   return clean;
 }
 function clearWatch(){if(watchInt){clearInterval(watchInt);watchInt=null;}}
-function speak(text,preview){
+function speak(text,preview,lang){ if(lang)replyLang=lang;
   var seq=++speakSeq;
   var clean=cleanSpeak(text);
   speaking=true;
   stopRec(); /* Noor bolte hue mic band — apni awaaz sunke atakti nahi */
   if(!preview)setStatus('आवाज़ बन रही है…','#f472b6');
   var urlP=(clean===salaamText&&salaamUrl)?Promise.resolve(salaamUrl)
-    :ttsFetch(clean,7000).catch(function(){
+    :ttsFetch(clean,7000,replyLang).catch(function(){
        if(seq!==speakSeq)throw new Error('old');
        setStatus('नूर की आवाज़ आ रही है…','#f472b6');
-       return ttsFetch(clean,7000);
+       return ttsFetch(clean,7000,replyLang);
      });
   urlP.then(function(url){
     if(seq!==speakSeq)return;
@@ -332,13 +362,14 @@ function send(text){
   if(text===lastSendText&&Date.now()-lastSendAt<4000)return;
   lastSendText=text;lastSendAt=Date.now();
   thinking=true;stopRec();
+  var detected=detectLang(text); if(langMode==='auto'){replyLang=detected;recLang=detected;} else {replyLang=langMode;recLang=langMode;}
   bubble('khan',text);history.push({role:'user',content:text});save();showMemory(text);
   var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
   thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
   var ctrl=('AbortController' in window)?new AbortController():null;
   var stall=setTimeout(function(){if(ctrl)ctrl.abort()},8000);
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({messages:history.slice(-30)}),
+    body:JSON.stringify({messages:history.slice(-30),lang:replyLang}),
     signal:ctrl?ctrl.signal:undefined})
   .then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})
   .then(function(out){
@@ -347,7 +378,7 @@ function send(text){
       history.push({role:'assistant',content:out.d.reply});save();
       bubble('noor',out.d.reply);
       if(out.d.brain)brainEl.textContent='दिमाग: '+out.d.brain;
-      speak(out.d.reply);
+      speak(out.d.reply,false,out.d.lang||replyLang);
     }else{
       var msg=nextErrorLine();bubble('noor',msg);speak(msg);
     }
@@ -389,10 +420,11 @@ $('speakerBtn').addEventListener('click',function(){speakerOn=!speakerOn;this.cl
 $('endCall').addEventListener('click',function(){unlockAudio();callBtn.click();this.innerHTML=(callActive?'📵':'📞')+'<small>कॉल</small>';});
 $('premiumBtn').addEventListener('click',function(){$('premiumModal').className='modal on'});
 $('premiumClose').addEventListener('click',function(){$('premiumModal').className='modal'});
-$('premiumBuy').addEventListener('click',function(){$('premiumMsg').textContent='Premium जल्द आ रहा है जान, अभी call बिल्कुल free है।';});
-$('langBtn').addEventListener('click',function(){
-  recLang=recLang==='ur-PK'?'hi-IN':'ur-PK';
-  hint.textContent=recLang==='ur-PK'?'اردو सुन रही हूँ':'हिंदी सुन रही हूँ';
+$('premiumBuy').addEventListener('click',function(){$('premiumMsg').textContent='Premium is coming soon. Calls are free for now.';});
+$('langSelect').addEventListener('change',function(){
+  langMode=this.value;try{localStorage.setItem('noor-lang',langMode)}catch(e){}
+  if(langMode!=='auto'){recLang=langMode;replyLang=langMode;hint.textContent='Language: '+this.options[this.selectedIndex].text;}
+  else hint.textContent='🌍 Auto Language — jis language me bolo, Noor wahi bolegi';
   if(callActive&&!thinking&&!speaking){stopRec();startRec();}});
 })();
 </script>
