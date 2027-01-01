@@ -29,6 +29,8 @@ h1{text-align:center;font-size:26px;margin:8px 0}
 .row{display:flex;gap:8px;margin-top:12px}
 #text{flex:1;border:none;border-radius:999px;padding:14px 18px;font-size:17px;background:#2a1238;color:#fff;min-width:0}
 #send{border:none;border-radius:999px;padding:0 22px;font-size:17px;font-weight:700;background:#ec4899;color:#fff}
+#mic{border:none;border-radius:50%;width:52px;height:52px;flex:0 0 52px;font-size:24px;background:#22c55e;color:#fff}
+#mic.live{background:#ef4444}
 .callrow{text-align:center;margin-top:18px}
 #call{width:104px;height:104px;border-radius:50%;border:none;background:#22c55e;color:#fff;
   font-size:26px;font-weight:800;box-shadow:0 6px 24px rgba(34,197,94,.45)}
@@ -52,6 +54,7 @@ h1{text-align:center;font-size:26px;margin:8px 0}
   <div id="memory"></div>
   <div id="chat"></div>
   <div class="row">
+    <button id="mic" aria-label="माइक">🎤</button>
     <input id="text" placeholder="यहाँ लिखो…">
     <button id="send">भेजो</button>
   </div>
@@ -63,7 +66,7 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <select id="voiceSel" aria-label="आवाज़ चुनो"></select>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span></p>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v2 🔊</span></p>
 </div>
 <script>
 (function(){
@@ -114,30 +117,83 @@ function pickVoice(){
   return null;}
 $('voiceSel').addEventListener('change',function(){speak('सलाम खान जान, मैं नूर हूँ।',true)});
 
-/* ---- speak, then ALWAYS reopen mic ---- */
+/* ---- speak: SERVER audio first (phone TTS is silent without Urdu/Hindi
+   voice installed), phone voice only as fallback. Then reopen mic. ---- */
+var audioEl=null,audioUnlocked=false,speakSeq=0;
+function unlockAudio(){
+  if(audioUnlocked)return;audioUnlocked=true;
+  try{
+    audioEl=new Audio();
+    audioEl.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+    var pr=audioEl.play();if(pr&&pr.catch)pr.catch(function(){});
+  }catch(e){}
+  try{if(window.speechSynthesis)speechSynthesis.resume()}catch(e){}
+}
+document.addEventListener('pointerdown',unlockAudio);
+document.addEventListener('touchstart',unlockAudio);
+function chunksOf(text){
+  var clean=text.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF*#]/gu,'').replace(/\s+/g,' ').trim();
+  var parts=clean.match(/[^।.!?]+[।.!?]*/g)||[clean],out=[],cur='';
+  parts.forEach(function(part){
+    part=part.trim();if(!part)return;
+    while(part.length>170){out.push(part.slice(0,170));part=part.slice(170);}
+    if((cur+' '+part).length>170){if(cur)out.push(cur);cur=part;}else cur=cur?cur+' '+part:part;
+  });
+  if(cur)out.push(cur);
+  return out.length?out:[clean];
+}
 function speak(text,preview){
-  if(!window.speechSynthesis){afterSpeak();return}
-  try{speechSynthesis.cancel()}catch(e){}
-  var u=new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu,''));
-  var v=pickVoice();if(v){u.voice=v;u.lang=v.lang}else u.lang=recLang;
-  u.rate=0.95;u.pitch=1.05;utterRef=u;speaking=true;
+  var seq=++speakSeq;
+  speaking=true;
   if(!preview)setStatus('बोल रही हूँ…','#f472b6');
-  var done=false;
-  function finish(){if(done)return;done=true;speaking=false;utterRef=null;
-    if(!preview)afterSpeak();}
-  u.onend=finish;u.onerror=finish;
-  try{speechSynthesis.speak(u)}catch(e){finish();return}
-  /* Android WebView often never fires onend: poll + estimated cap */
-  var cap=Math.min(60000,Math.max(4000,text.length*110));
-  var t0=Date.now();
-  var poll=setInterval(function(){
-    if(done){clearInterval(poll);return}
-    var busy=false;try{busy=speechSynthesis.speaking||speechSynthesis.pending}catch(e){}
-    if((!busy&&Date.now()-t0>1200)||Date.now()-t0>cap){
-      clearInterval(poll);
-      try{if(busy)speechSynthesis.cancel()}catch(e){}
-      finish();}
-  },400);
+  var tl=/[\u0600-\u06FF]/.test(text)?'ur':'hi';
+  var parts=chunksOf(text),idx=0;
+  function finish(){
+    if(seq!==speakSeq)return;
+    speaking=false;
+    if(!preview)afterSpeak();
+  }
+  function playNext(){
+    if(seq!==speakSeq)return;
+    if(idx>=parts.length){finish();return}
+    var part=parts[idx++];
+    try{
+      if(!audioEl)audioEl=new Audio();
+      audioEl.pause();
+      audioEl.src='/api/tts?tl='+tl+'&q='+encodeURIComponent(part);
+      audioEl.onended=playNext;
+      audioEl.onerror=function(){synthFallback(part,playNext)};
+      var pr=audioEl.play();
+      if(pr&&pr.catch)pr.catch(function(){
+        setStatus('आवाज़ के लिए स्क्रीन एक बार छुओ','#facc15');
+        synthFallback(part,playNext);
+      });
+    }catch(e){synthFallback(part,playNext)}
+  }
+  playNext();
+}
+function synthFallback(text,done){
+  if(!window.speechSynthesis){done();return}
+  try{
+    speechSynthesis.cancel();
+    setTimeout(function(){
+      var u=new SpeechSynthesisUtterance(text);
+      var v=pickVoice();
+      if(v){u.voice=v;u.lang=v.lang}else u.lang='hi-IN';
+      u.rate=0.95;u.pitch=1.05;
+      var finished=false;
+      function fin(){if(finished)return;finished=true;done()}
+      u.onend=fin;u.onerror=fin;
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+      setTimeout(fin,Math.min(30000,Math.max(3500,text.length*130)));
+    },120);
+  }catch(e){done()}
+}
+function stopSpeaking(){
+  speakSeq++;speaking=false;
+  try{if(audioEl){audioEl.pause();audioEl.removeAttribute('src')}}catch(e){}
+  try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}
 }
 function afterSpeak(){if(callActive)startRec();else setStatus('कॉल करने के लिए तैयार');}
 
@@ -145,7 +201,7 @@ function afterSpeak(){if(callActive)startRec();else setStatus('कॉल कर�
 function startRec(){
   if(!callActive||thinking||speaking)return;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){setStatus('माइक इस ब्राउज़र में नहीं है, लिखकर भेजो','#facc15');return}
+  if(!SR){setStatus('माइक इस ऐप में नहीं है, Chrome में खोलो या लिखकर भेजो','#facc15');hint.textContent='Chrome ब्राउज़र में यही link खोलो, माइक चलेगा';return}
   try{
     rec=new SR();rec.lang=recLang;rec.interimResults=false;rec.maxAlternatives=3;
     rec.onresult=function(ev){
@@ -161,7 +217,14 @@ function startRec(){
     rec.onerror=function(ev){
       if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
         setStatus('माइक Allow करो, फिर कॉल दबाओ','#f87171');
-        hint.textContent='ऊपर माइक Allow वाला बटन दबाओ';return;}
+        hint.textContent='ब्राउज़र में माइक Allow करो, फिर हरा कॉल दबाओ';return;}
+      if(ev.error==='language-not-supported'||ev.error==='language-unavailable'){
+        if(recLang!=='hi-IN'){recLang='hi-IN';hint.textContent='हिंदी सुन रही हूँ';scheduleRestart();return;}
+        setStatus('माइक की भाषा नहीं मिली, लिखकर भेजो','#facc15');return;}
+      if(ev.error==='audio-capture'){
+        setStatus('माइक नहीं मिला, फोन का माइक चेक करो','#f87171');return;}
+      if(ev.error==='network'){
+        setStatus('नेट धीमा है, फिर बोलो','#facc15');scheduleRestart();return;}
       scheduleRestart();};
     rec.onend=function(){if(callActive&&!thinking&&!speaking)scheduleRestart();};
     rec.start();setStatus('सुन रही हूँ…');
@@ -209,21 +272,27 @@ function send(text){
 /* ---- call button ---- */
 callBtn.addEventListener('click',function(){
   if(callActive){
-    callActive=false;stopRec();
-    try{speechSynthesis.cancel()}catch(e){}
+    callActive=false;stopRec();stopSpeaking();
     clearInterval(timerInt);timerEl.textContent='00:00';
-    callBtn.textContent='कॉल';callBtn.className='';hint.textContent='हरा कॉल बटन दबाओ';
+    callBtn.textContent='कॉल';callBtn.className='';$('mic').className='';hint.textContent='हरा कॉल बटन दबाओ';
     setStatus('कॉल करने के लिए तैयार');return;
   }
+  unlockAudio();
   callActive=true;startedAt=Date.now();restartDelay=400;
-  callBtn.textContent='बंद';callBtn.className='live';hint.textContent='बोलो जान, मैं सुन रही हूँ';
+  callBtn.textContent='बंद';callBtn.className='live';$('mic').className='live';hint.textContent='बोलो जान, मैं सुन रही हूँ';
   timerInt=setInterval(function(){
     var s=Math.floor((Date.now()-startedAt)/1000);
     timerEl.textContent=('0'+Math.floor(s/60)).slice(-2)+':'+('0'+(s%60)).slice(-2);},500);
   speak('सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।');
 });
 $('send').addEventListener('click',function(){
+  unlockAudio();
   var t=textEl.value.trim();if(!t)return;textEl.value='';send(t);});
+$('mic').addEventListener('click',function(){
+  unlockAudio();
+  if(callActive){callBtn.click();return;}
+  callBtn.click();
+});
 textEl.addEventListener('keydown',function(e){if(e.key==='Enter')$('send').click()});
 $('langBtn').addEventListener('click',function(){
   recLang=recLang==='ur-PK'?'hi-IN':'ur-PK';
