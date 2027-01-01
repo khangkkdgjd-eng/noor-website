@@ -1,4 +1,4 @@
-// Noor AI website v6 — khatarnak dimag + stall fix. Khan ki apni website.
+// Noor AI website v7 — ek-audio voice, atakna band. Khan ki apni website.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -14,7 +14,7 @@ function neuralTts(text) {
     if (!EdgeTTS) return reject(new Error('neural tts package missing'));
     const tts = new EdgeTTS();
     let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; reject(new Error('neural tts timeout')); } }, 9000);
+    const timer = setTimeout(() => { if (!done) { done = true; reject(new Error('neural tts timeout')); } }, 14000);
     tts.setMetadata(NOOR_VOICE, EDGE_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3)
       .then(() => tts.toStream(text, { pitch: '+6Hz', rate: '+2%', volume: '+0%' }))
       .then(({ audioStream }) => {
@@ -60,11 +60,11 @@ const SYSTEM_PROMPT = [
 // sabse achha jawab chunta hai. Pehla achha jawab aate hi chhoti grace
 // me behtar wala dekha jata hai, kul wait 10 second se zyada nahi.
 const BRAINS = [
-  { name: 'apisfreellm', url: 'https://api.apisfreellm.com/v1/chat/completions', model: 'free-ai', timeoutMs: 10000 },
-  { name: 'pollinations-fast', url: 'https://text.pollinations.ai/openai', model: 'openai-fast', timeoutMs: 9000 },
-  { name: 'vireonix', url: 'https://vireonix.ai/v1/chat/completions', model: 'auto', timeoutMs: 10000 },
-  { name: 'flm', url: 'https://flm.stonech.at/v1/chat/completions', model: 'auto', timeoutMs: 12000 },
-  { name: 'pollinations', url: 'https://text.pollinations.ai/openai', model: 'openai', timeoutMs: 11000 }
+  { name: 'apisfreellm', url: 'https://api.apisfreellm.com/v1/chat/completions', model: 'free-ai', timeoutMs: 7000 },
+  { name: 'pollinations-fast', url: 'https://text.pollinations.ai/openai', model: 'openai-fast', timeoutMs: 6500 },
+  { name: 'vireonix', url: 'https://vireonix.ai/v1/chat/completions', model: 'auto', timeoutMs: 7000 },
+  { name: 'flm', url: 'https://flm.stonech.at/v1/chat/completions', model: 'auto', timeoutMs: 7000 },
+  { name: 'pollinations', url: 'https://text.pollinations.ai/openai', model: 'openai', timeoutMs: 7000 }
 ];
 async function askBrain(brain, messages) {
   const ctrl = new AbortController();
@@ -73,7 +73,7 @@ async function askBrain(brain, messages) {
   try {
     const res = await fetch(brain.url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: brain.model, messages, max_tokens: 450, temperature: 0.95 }),
+      body: JSON.stringify({ model: brain.model, messages, max_tokens: 260, temperature: 0.95 }),
       signal: ctrl.signal
     });
     const data = await res.json().catch(() => null);
@@ -111,9 +111,9 @@ async function raceBrains(messages, errors) {
       return r;
     }).catch(e => { errors.push(String(e && e.message || e)); return null; })
   );
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + 6500;
   while (Date.now() < deadline) {
-    if (results.length && Date.now() - firstAt >= 900) break; // grace for better
+    if (results.length && Date.now() - firstAt >= 600) break; // grace for better
     if (results.length >= 3) break;
     const settled = await Promise.race([
       Promise.allSettled(attempts).then(() => 'all'),
@@ -147,13 +147,16 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 6, voice: 'noor-one-voice-swara', brain: 'khatarnak-race-judge', neural: !!EdgeTTS }));
+    return res.end(JSON.stringify({ ok: true, app: 'noor-website', version: 7, voice: 'noor-one-voice-swara-one-audio', brain: 'khatarnak-race-judge', neural: !!EdgeTTS }));
   }
   if (url.pathname === '/api/tts' && req.method === 'GET') {
-    const q = (url.searchParams.get('q') || '').slice(0, 300).trim();
+    const q = (url.searchParams.get('q') || '').slice(0, 600).trim();
     if (!q) { res.writeHead(400); return res.end('q missing'); }
+    const cached = ttsCache.has(q);
     noorTts(q).then(buf => {
-      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+      const salaam = q.indexOf('सलाम खान जान') === 0;
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length,
+        'Cache-Control': salaam ? 'public, max-age=86400' : 'no-store', 'X-Noor-Cache': cached ? 'hit' : 'miss' });
       res.end(buf);
     }).catch(e => {
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -168,7 +171,12 @@ const server = http.createServer((req, res) => {
       const t0 = Date.now();
       try {
         const parsed = JSON.parse(body || '{}');
-        const out = await chat(parsed.messages);
+        const out = await Promise.race([
+          chat(parsed.messages),
+          new Promise((_, reject) => setTimeout(() => {
+            const e = new Error('chat hard deadline 8s'); e.allDown = true; reject(e);
+          }, 8000))
+        ]);
         out.totalMs = Date.now() - t0;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(out));
@@ -188,4 +196,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream', 'Cache-Control': file === 'index.html' ? 'no-cache' : 'public, max-age=86400' });
   fs.createReadStream(full).pipe(res);
 });
-server.listen(PORT, () => console.log('Noor v6 on port ' + PORT));
+server.listen(PORT, () => {
+  console.log('Noor v7 on port ' + PORT);
+  noorTts('सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।').catch(() => {});
+});
