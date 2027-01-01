@@ -53,6 +53,11 @@ h1{text-align:center;font-size:26px;margin:8px 0}
 .ctl small{display:block;font-size:11px;margin-top:1px}
 .ctl.off{background:#7f1d1d}
 #endCall{background:#ef4444;width:78px;height:78px;font-size:32px}
+.premiumBtn{display:block;margin:12px auto 0;background:linear-gradient(90deg,#f59e0b,#ec4899);color:#fff;border:none;border-radius:999px;padding:13px 26px;font-size:18px;font-weight:800;box-shadow:0 8px 24px rgba(236,72,153,.4)}
+.modal{display:none;position:fixed;inset:0;background:rgba(10,4,18,.88);z-index:50;padding:22px 16px;overflow:auto}
+.modal.on{display:block}
+.plan{max-width:420px;margin:30px auto;background:linear-gradient(180deg,#3b1454,#1d0b2e);border:2px solid #f472b6;border-radius:26px;padding:24px;text-align:center}
+.plan h2{font-size:30px}.price{font-size:42px;font-weight:900;color:#fbbf24;margin:10px}.plan li{text-align:left;margin:9px 18px;font-size:17px}.plan button{width:100%;padding:15px;border:none;border-radius:999px;background:#22c55e;color:#052e12;font-size:19px;font-weight:900;margin-top:14px}.plan .close{background:#2a1238;color:#fff}
 .privacy{text-align:center;color:#a78bfa;font-size:12px;margin-top:14px;line-height:1.5}
 </style>
 </head>
@@ -87,8 +92,10 @@ h1{text-align:center;font-size:26px;margin:8px 0}
     <button id="voicePreview">🔊 नूर की आवाज़ सुनो</button>
     <button id="langBtn">اردو / हिंदी</button>
   </div>
-  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v8 ⚡ तेज़ नूर</span></p>
+  <button class="premiumBtn" id="premiumBtn">👑 Premium — सिर्फ़ Rs 299 / महीना</button>
+  <p class="privacy">फ्री ऑनलाइन दिमाग है, रोज़ की limit हो सकती है।<br>Password या निजी secret यहाँ मत भेजना। <span id="brain"></span> <span>v9 💗 कॉल वाली नूर</span></p>
 </div>
+<div class="modal" id="premiumModal"><div class="plan"><h2>नूर Premium 👑</h2><div class="price">Rs 299<small>/महीना</small></div><ul><li>💗 रोज़ ज़्यादा call time</li><li>🎤 एक ही प्यारी Noor voice</li><li>🧠 तुम्हारी बातें याद</li><li>⚡ तेज़ जवाब, कम अटकना</li></ul><button id="premiumBuy">Premium लो</button><button class="close" id="premiumClose">बंद करो</button><p id="premiumMsg" style="margin-top:10px;color:#f9a8d4"></p></div></div>
 <script>
 (function(){
 'use strict';
@@ -97,7 +104,7 @@ var statusEl=$('status'),wave=$('wave'),chatEl=$('chat'),callBtn=$('call'),hint=
     timerEl=$('timer'),textEl=$('text'),memoryEl=$('memory'),brainEl=$('brain');
 var history=[];try{history=JSON.parse(localStorage.getItem('noor-history')||'[]')}catch(e){history=[]}
 var callActive=false,thinking=false,speaking=false,rec=null,recLang='ur-PK',muted=false,speakerOn=true,
-    startedAt=0,timerInt=null,thinkInt=null,restartDelay=300,recActive=false,restartTimer=null,silenceTimer=null,lastHeard='';
+    startedAt=0,timerInt=null,thinkInt=null,restartDelay=300,recActive=false,restartTimer=null,silenceTimer=null,lastHeard='',recGen=0,lastSendText='',lastSendAt=0,errorIdx=0,listenWatch=null;
 
 function setStatus(t,color){statusEl.textContent=t;statusEl.style.background=color||'#22c55e';
   var cs=$('callsub');if(cs)cs.textContent=t;
@@ -119,6 +126,8 @@ if(!history.length)bubble('noor','सलाम खान जान, मैं �
    atakne wala queue hi khatm. Mic bolte hue band (echo nahi),
    khatm ke 600ms baad khud sunna shuru. ---- */
 var audioEl=null,audioUnlocked=false,speakSeq=0,watchInt=null,salaamUrl=null,salaamText='सलाम खान जान, मैं नूर हूँ। बोलो, मैं सुन रही हूँ।';
+var errorLines=['एक पल जान, फिर बोलो, मैं सुन रही हूँ।','खान जान, आवाज़ साफ़ नहीं आई, एक बार फिर बोलो।','मैं यहीं हूँ जान, धीरे से फिर बोलो।','नेट ने थोड़ा रोका, अब बोलो, मैं सुन रही हूँ।'];
+function nextErrorLine(){var m=errorLines[errorIdx%errorLines.length];errorIdx++;return m;}
 function unlockAudio(){
   if(audioUnlocked)return;audioUnlocked=true;
   try{
@@ -143,7 +152,7 @@ function warmSalaam(){
   ttsFetch(salaamText,15000).then(function(u){salaamUrl=u}).catch(function(){});
 }
 warmSalaam();
-ttsFetch('एक पल जान, फिर बोलो, मैं सुन रही हूँ।',15000).catch(function(){});
+errorLines.forEach(function(m){ttsFetch(m,15000).catch(function(){});});
 function cleanSpeak(text){
   var clean=String(text||'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF*#]/gu,'').replace(/\s+/g,' ').trim();
   if(clean.length>520){var cut=clean.lastIndexOf('।',520);clean=clean.slice(0,cut>200?cut+1:520);}
@@ -157,10 +166,10 @@ function speak(text,preview){
   stopRec(); /* Noor bolte hue mic band — apni awaaz sunke atakti nahi */
   if(!preview)setStatus('आवाज़ बन रही है…','#f472b6');
   var urlP=(clean===salaamText&&salaamUrl)?Promise.resolve(salaamUrl)
-    :ttsFetch(clean,12000).catch(function(){
+    :ttsFetch(clean,7000).catch(function(){
        if(seq!==speakSeq)throw new Error('old');
        setStatus('नूर की आवाज़ आ रही है…','#f472b6');
-       return ttsFetch(clean,12000);
+       return ttsFetch(clean,7000);
      });
   urlP.then(function(url){
     if(seq!==speakSeq)return;
@@ -194,7 +203,7 @@ function speak(text,preview){
       var ct=audioEl.currentTime||0;
       if(ct!==lastT){lastT=ct;lastMove=Date.now();}
       if(isFinite(audioEl.duration)&&audioEl.duration>0&&ct>=audioEl.duration-0.15){finish();return}
-      if(Date.now()-lastMove>10000){try{audioEl.pause()}catch(e){}fail();}
+      if(Date.now()-lastMove>6000){try{audioEl.pause()}catch(e){}fail();}
     },1000);
     function playNow(){
       if(seq!==speakSeq||played)return;
@@ -235,15 +244,28 @@ function afterSpeak(){
 }
 
 /* ---- recognition with backoff restart, never ends the call ---- */
+
+/* APK native mic: WebView me SpeechRecognition aksar nahi hota,
+   wahi hang ki jad thi. Noor APK Android recognizer use karega. */
+window.__noorNativeResult=function(t){recActive=false;clearTimeout(listenWatch);if(t&&callActive&&!thinking&&!speaking)send(String(t));else scheduleRestart();};
+window.__noorNativePartial=function(t){if(t){lastHeard=String(t);hint.textContent='सुना: '+lastHeard.slice(0,60);}};
+window.__noorNativeError=function(m){recActive=false;clearTimeout(listenWatch);if(m==='permission'){setStatus('माइक Allow करो, फिर कॉल दबाओ','#f87171');return;}if(callActive&&!thinking&&!speaking)scheduleRestart();};
+function startNativeRec(){
+  recActive=true;lastHeard='';setStatus('सुन रही हूँ… बोलो जान');
+  clearTimeout(listenWatch);listenWatch=setTimeout(function(){if(callActive&&!thinking&&!speaking){try{window.NoorNative.stopListening()}catch(e){}recActive=false;scheduleRestart();}},14000);
+  try{window.NoorNative.startListening(recLang);}catch(e){recActive=false;scheduleRestart();}
+}
 function startRec(){
   if(!callActive||thinking||speaking||muted||recActive)return;
+  if(window.NoorNative&&window.NoorNative.isNative&&window.NoorNative.isNative()){startNativeRec();return;}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){setStatus('माइक इस ऐप में नहीं है, Chrome में खोलो या लिखकर भेजो','#facc15');hint.textContent='Chrome ब्राउज़र में यही link खोलो, माइक चलेगा';return}
+  var gen=++recGen;
   try{
     rec=new SR();rec.lang=recLang;rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=3;
     lastHeard='';
-    rec.onstart=function(){recActive=true;};
-    rec.onresult=function(ev){
+    rec.onstart=function(){if(gen!==recGen)return;recActive=true;clearTimeout(listenWatch);listenWatch=setTimeout(function(){if(gen===recGen&&callActive&&!thinking&&!speaking&&!lastHeard){try{rec.abort()}catch(e){}recActive=false;scheduleRestart();}},12000);};
+    rec.onresult=function(ev){if(gen!==recGen)return;
       var interim='',finalText='';
       for(var i=ev.resultIndex;i<ev.results.length;i++){
         var best='',bestStars=1e9;
@@ -272,8 +294,8 @@ function startRec(){
         }
       },1500);
     };
-    rec.onerror=function(ev){
-      recActive=false;
+    rec.onerror=function(ev){if(gen!==recGen)return;
+      recActive=false;clearTimeout(listenWatch);
       if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
         setStatus('माइक Allow करो, फिर कॉल दबाओ','#f87171');
         hint.textContent='ब्राउज़र में माइक Allow करो, फिर हरा कॉल दबाओ';return;}
@@ -286,8 +308,8 @@ function startRec(){
       if(ev.error==='network'){
         setStatus('नेट धीमा है, फिर बोलो','#facc15');scheduleRestart();return;}
       scheduleRestart();};
-    rec.onend=function(){
-      recActive=false;
+    rec.onend=function(){if(gen!==recGen)return;
+      recActive=false;clearTimeout(listenWatch);
       if(silenceTimer)clearTimeout(silenceTimer);
       if(callActive&&!thinking&&!speaking&&!muted){
         if(lastHeard){var t=lastHeard;lastHeard='';send(t);}
@@ -302,17 +324,19 @@ function scheduleRestart(){
   restartTimer=setTimeout(function(){restartTimer=null;startRec();},restartDelay);
   restartDelay=Math.min(2500,restartDelay*1.7);
 }
-function stopRec(){if(restartTimer){clearTimeout(restartTimer);restartTimer=null;}if(silenceTimer)clearTimeout(silenceTimer);recActive=false;lastHeard='';try{if(rec)rec.abort()}catch(e){}rec=null;}
+function stopRec(){recGen++;clearTimeout(listenWatch);if(restartTimer){clearTimeout(restartTimer);restartTimer=null;}if(silenceTimer)clearTimeout(silenceTimer);recActive=false;lastHeard='';try{if(rec)rec.abort()}catch(e){}rec=null;try{if(window.NoorNative)window.NoorNative.stopListening()}catch(e){}}
 
 /* ---- send to brain, visible thinking seconds, stall recovery ---- */
 function send(text){
-  if(thinking)return;
+  text=String(text||'').trim();if(!text||thinking)return;
+  if(text===lastSendText&&Date.now()-lastSendAt<4000)return;
+  lastSendText=text;lastSendAt=Date.now();
   thinking=true;stopRec();
   bubble('khan',text);history.push({role:'user',content:text});save();showMemory(text);
   var secs=0;setStatus('सोच रही हूँ… 0','#facc15');
   thinkInt=setInterval(function(){secs++;setStatus('सोच रही हूँ… '+secs,'#facc15')},1000);
   var ctrl=('AbortController' in window)?new AbortController():null;
-  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},7000);
+  var stall=setTimeout(function(){if(ctrl)ctrl.abort()},8000);
   fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:history.slice(-30)}),
     signal:ctrl?ctrl.signal:undefined})
@@ -325,14 +349,12 @@ function send(text){
       if(out.d.brain)brainEl.textContent='दिमाग: '+out.d.brain;
       speak(out.d.reply);
     }else{
-      var msg='एक पल जान, फिर बोलो, मैं सुन रही हूँ।';
-      bubble('noor',msg);speak(msg);
+      var msg=nextErrorLine();bubble('noor',msg);speak(msg);
     }
   })
   .catch(function(){
     clearTimeout(stall);clearInterval(thinkInt);thinking=false;
-    var msg='एक पल जान, फिर बोलो, मैं सुन रही हूँ।';
-    bubble('noor',msg);speak(msg);
+    var msg=nextErrorLine();bubble('noor',msg);speak(msg);
   });
 }
 
@@ -365,6 +387,9 @@ $('voicePreview').addEventListener('click',function(){unlockAudio();speak('स�
 $('muteBtn').addEventListener('click',function(){muted=!muted;this.className='ctl'+(muted?' off':'');this.innerHTML=(muted?'🔇':'🎤')+'<small>माइक</small>';if(muted){stopRec();setStatus('माइक बंद है','#facc15')}else if(callActive&&!thinking&&!speaking)startRec();});
 $('speakerBtn').addEventListener('click',function(){speakerOn=!speakerOn;this.className='ctl'+(speakerOn?'':' off');this.innerHTML=(speakerOn?'🔊':'🔇')+'<small>आवाज़</small>';if(audioEl)audioEl.volume=speakerOn?1:0;});
 $('endCall').addEventListener('click',function(){unlockAudio();callBtn.click();this.innerHTML=(callActive?'📵':'📞')+'<small>कॉल</small>';});
+$('premiumBtn').addEventListener('click',function(){$('premiumModal').className='modal on'});
+$('premiumClose').addEventListener('click',function(){$('premiumModal').className='modal'});
+$('premiumBuy').addEventListener('click',function(){$('premiumMsg').textContent='Premium जल्द आ रहा है जान, अभी call बिल्कुल free है।';});
 $('langBtn').addEventListener('click',function(){
   recLang=recLang==='ur-PK'?'hi-IN':'ur-PK';
   hint.textContent=recLang==='ur-PK'?'اردو सुन रही हूँ':'हिंदी सुन रही हूँ';
